@@ -1,0 +1,302 @@
+import { all, store, byId, insert, upsert, update, moverStock, categoriasOrden, productosActivos, catNombre, catColor, provNombre,
+  precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
+import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
+import { productPicker } from '../components.js';
+
+const st = { q: '', cat: 'todas', filtro: 'todos', archivados: false };
+
+export function render(el, ctx) {
+  const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (qs.get('f')) { st.filtro = qs.get('f'); history.replaceState(null, '', '#/stock'); }
+  const cats = categoriasOrden();
+  let prods = st.archivados ? all('productos').filter((p) => p.activo === false) : productosActivos();
+  const base = prods;
+  if (st.cat !== 'todas') prods = prods.filter((p) => p.categoria_id === st.cat);
+  if (st.q) { const q = st.q.toLowerCase(); prods = prods.filter((p) => p.nombre.toLowerCase().includes(q) || (p.codigo || '').toLowerCase().includes(q)); }
+  if (st.filtro === 'bajo') prods = prods.filter(stockBajo);
+  if (st.filtro === 'sin') prods = prods.filter((p) => +p.stock <= 0);
+  const valCosto = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
+  const valVenta = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
+
+  el.innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><span>Productos</span><b>${base.length}</b><small>${base.filter(stockBajo).length} con stock bajo</small></div>
+    <div class="kpi"><span>Mercadería a costo</span><b>${money(valCosto)}</b><small>lo que tenés invertido</small></div>
+    <div class="kpi"><span>Mercadería a precio de venta</span><b>${money(valVenta)}</b><small>ganancia potencial ${money(valVenta - valCosto)}</small></div>
+  </div>
+  <div class="actions-row">
+    <button class="btn primary" id="nuevo">＋ Nuevo producto</button>
+    <button class="btn" id="ingreso">📥 Ingreso de mercadería</button>
+    <button class="btn" id="precios">💲 Actualizar precios</button>
+    <button class="btn ghost" id="csv">⬇ Exportar</button>
+  </div>
+  <section class="card">
+    <div class="toolbar tight">
+      <input id="q" placeholder="🔎 Buscar por nombre o código" value="${esc(st.q)}">
+      <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+      <div class="seg">
+        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock']].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
+      </div>
+      <label class="inline small-text"><input type="checkbox" id="arch" ${st.archivados ? 'checked' : ''}> Ver archivados</label>
+    </div>
+    <div class="table-wrap"><table class="table products">
+      <thead><tr><th>Producto</th><th>Categoría</th><th class="r">Stock</th><th class="r">Mín.</th><th class="r">Costo</th><th class="r">Ganancia</th><th class="r">Precio</th><th></th></tr></thead>
+      <tbody>${prods.map((p) => `<tr>
+        <td data-l="Producto"><b>${esc(p.nombre)}</b>${p.codigo ? `<br><small class="muted">${esc(p.codigo)}</small>` : ''}</td>
+        <td data-l="Categoría"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))}</td>
+        <td data-l="Stock" class="r"><span class="badge ${+p.stock <= 0 ? 'danger' : stockBajo(p) ? 'warn' : 'ok'}">${num(p.stock)} ${esc(p.unidad || '')}</span></td>
+        <td data-l="Mínimo" class="r">${num(p.stock_minimo)}</td>
+        <td data-l="Costo" class="r">${money(p.costo)}</td>
+        <td data-l="Ganancia" class="r">${pct(p.margen)}<br><small class="muted">${money(p.precio - p.costo)}</small></td>
+        <td data-l="Precio" class="r"><b>${money(p.precio)}</b></td>
+        <td class="r nowrap"><button class="btn small" data-aj="${p.id}" title="Ajustar stock">±</button>
+          <button class="btn small" data-hist="${p.id}" title="Historial">🕘</button>
+          <button class="btn small" data-ed="${p.id}" title="Editar">✏️</button></td></tr>`).join('')
+        || `<tr><td colspan="8" class="muted">${all('productos').length ? 'No hay productos con ese filtro.' : 'Todavía no cargaste productos. Empezá con "＋ Nuevo producto".'}</td></tr>`}
+      </tbody></table></div>
+  </section>`;
+
+  const q = el.querySelector('#q');
+  q.oninput = () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { ctx.refresh(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  el.querySelector('#cat').onchange = (e) => { st.cat = e.target.value; ctx.refresh(); };
+  el.querySelector('#arch').onchange = (e) => { st.archivados = e.target.checked; ctx.refresh(); };
+  el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { st.filtro = b.dataset.f; ctx.refresh(); }));
+  el.querySelector('#nuevo').onclick = () => productoForm(null, ctx);
+  el.querySelector('#ingreso').onclick = () => abrirIngreso({}, ctx);
+  el.querySelector('#precios').onclick = () => modalPrecios(ctx);
+  el.querySelector('#csv').onclick = () => downloadCSV(`stock-${hoy()}.csv`, [
+    ['Producto', 'Código', 'Categoría', 'Proveedor', 'Stock', 'Mínimo', 'Costo', 'Ganancia %', 'Precio', 'Valor a costo'],
+    ...prods.map((p) => [p.nombre, p.codigo, catNombre(p.categoria_id), provNombre(p.proveedor_id), p.stock, p.stock_minimo, p.costo, p.margen, p.precio, round2(p.stock * p.costo)]),
+  ]);
+  el.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => productoForm(byId('productos', b.dataset.ed), ctx)));
+  el.querySelectorAll('[data-aj]').forEach((b) => (b.onclick = () => modalAjuste(byId('productos', b.dataset.aj), ctx)));
+  el.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = () => modalHistorial(byId('productos', b.dataset.hist))));
+}
+
+// ---------------- Alta / edición de producto ----------------
+export function productoForm(p, ctx, onSaved) {
+  const nuevo = !p;
+  p = p || { nombre: '', categoria_id: categoriasOrden()[0]?.id, proveedor_id: '', codigo: '', unidad: 'u', costo: '', margen: store.ajustes.margen_defecto,
+    precio: '', stock: 0, stock_minimo: 5, stock_ideal: '', controla_vencimiento: false, activo: true, notas: '' };
+  const opt = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
+  modal({
+    title: nuevo ? 'Nuevo producto' : 'Editar producto', wide: true,
+    body: `<form id="fp" class="form-grid">
+      <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required autofocus placeholder="Ej: Coca-Cola 500ml"></label>
+      <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
+      <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
+      <label>Código de barras <small class="muted">(opcional)</small><input name="codigo" value="${esc(p.codigo)}"></label>
+      <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+      <fieldset class="span2 price-box">
+        <label>Costo (lo que pagás)<input name="costo" type="number" step="any" min="0" value="${p.costo}" required></label>
+        <label>% de ganancia<input name="margen" type="number" step="any" value="${p.margen}"></label>
+        <label>Precio de venta<input name="precio" type="number" step="any" min="0" value="${p.precio}"></label>
+        <p class="muted small-text span3" id="gan"></p>
+      </fieldset>
+      <label>Stock actual<input name="stock" type="number" step="any" value="${p.stock}"></label>
+      <label>Stock mínimo <small class="muted">(avisa debajo de esto)</small><input name="stock_minimo" type="number" step="any" min="0" value="${p.stock_minimo}"></label>
+      <label>Stock ideal <small class="muted">(para sugerir pedidos)</small><input name="stock_ideal" type="number" step="any" min="0" value="${p.stock_ideal ?? ''}" placeholder="2 × mínimo"></label>
+      <label class="check"><input type="checkbox" name="controla_vencimiento" ${p.controla_vencimiento ? 'checked' : ''}> Controlar vencimiento</label>
+      <label class="span2">Notas<input name="notas" value="${esc(p.notas || '')}"></label>
+    </form>`,
+    footer: `${nuevo ? '' : `<button class="btn ghost danger-text" data-arch>${p.activo === false ? 'Reactivar' : 'Archivar'}</button>`}
+      <button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>`,
+    onMount(el, close) {
+      const f = el.querySelector('#fp');
+      const gan = () => {
+        const c = toNum(f.costo.value); const pr = toNum(f.precio.value);
+        el.querySelector('#gan').textContent = c ? `Ganás ${money(pr - c)} por unidad (redondeo a múltiplos de $${store.ajustes.redondeo}).` : '';
+      };
+      const fromMargen = () => { if (f.costo.value !== '') f.precio.value = precioDesde(f.costo.value, f.margen.value); gan(); };
+      f.costo.oninput = fromMargen; f.margen.oninput = fromMargen;
+      f.precio.oninput = () => { f.margen.value = margenDesde(f.costo.value, f.precio.value); gan(); };
+      if (nuevo) fromMargen(); else gan();
+      el.querySelector('[data-arch]')?.addEventListener('click', async () => {
+        const act = p.activo === false;
+        if (!act && !await confirmar('El producto se oculta de las listas pero se conserva su historial. ¿Archivar?')) return;
+        await busy(null, () => update('productos', p.id, { activo: act }));
+        toast(act ? 'Producto reactivado' : 'Producto archivado'); close(); ctx.refresh();
+      });
+      const save = (e) => busy(el.querySelector('[data-save]'), async () => {
+        e?.preventDefault();
+        if (!f.reportValidity()) return;
+        const d = Object.fromEntries(new FormData(f));
+        const row = {
+          nombre: d.nombre.trim(), categoria_id: d.categoria_id || null, proveedor_id: d.proveedor_id || null, codigo: d.codigo.trim(), unidad: d.unidad,
+          costo: toNum(d.costo), margen: toNum(d.margen), precio: toNum(d.precio) || precioDesde(d.costo, d.margen),
+          stock_minimo: toNum(d.stock_minimo), stock_ideal: d.stock_ideal === '' ? null : toNum(d.stock_ideal),
+          controla_vencimiento: !!d.controla_vencimiento, notas: d.notas, activo: p.activo !== false,
+        };
+        if (row.codigo && all('productos').some((x) => x.codigo === row.codigo && x.id !== p.id)) return toast('Ya existe un producto con ese código', 'err');
+        const stockNuevo = toNum(d.stock);
+        let saved;
+        if (nuevo) {
+          [saved] = await insert('productos', { ...row, stock: 0 });
+          if (stockNuevo) await moverStock([{ producto_id: saved.id, cantidad: stockNuevo }], { tipo: 'inicial', nota: 'Stock inicial' });
+        } else {
+          saved = await update('productos', p.id, row);
+          const diff = round2(stockNuevo - +p.stock);
+          if (diff) await moverStock([{ producto_id: p.id, cantidad: diff }], { tipo: 'ajuste', nota: 'Corrección desde ficha' });
+        }
+        toast('Producto guardado ✓'); close();
+        onSaved?.(byId('productos', saved.id));
+        ctx.refresh();
+      });
+      f.onsubmit = save;
+      el.querySelector('[data-save]').onclick = save;
+    },
+  });
+}
+
+// ---------------- Ajuste manual de stock ----------------
+function modalAjuste(p, ctx) {
+  modal({
+    title: `Ajustar stock · ${p.nombre}`,
+    body: `<form id="fa" class="stack">
+      <p>Stock actual: <b>${num(p.stock)} ${esc(p.unidad || '')}</b></p>
+      <label>Motivo<select name="tipo">
+        <option value="ingreso">📥 Entró mercadería (+)</option>
+        <option value="merma">🗑 Merma / rotura / vencido (−)</option>
+        <option value="consumo">☕ Consumo propio (−)</option>
+        <option value="venta">💵 Venta no registrada (−)</option>
+        <option value="conteo">🔢 Conté y hay exactamente…</option></select></label>
+      <label id="lbl-cant">Cantidad<input name="cant" type="number" step="any" min="0" required autofocus></label>
+      <label>Nota<input name="nota" placeholder="Opcional"></label>
+    </form>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>',
+    onMount(el, close) {
+      const f = el.querySelector('#fa');
+      f.tipo.onchange = () => { el.querySelector('#lbl-cant').firstChild.textContent = f.tipo.value === 'conteo' ? 'Cantidad contada' : 'Cantidad'; };
+      const save = (e) => { e?.preventDefault(); if (!f.reportValidity()) return; busy(el.querySelector('[data-save]'), async () => {
+        const n = toNum(f.cant.value); let cant; let tipo = f.tipo.value;
+        if (tipo === 'conteo') { cant = round2(n - +p.stock); tipo = 'ajuste'; } else cant = tipo === 'ingreso' ? n : -n;
+        if (!cant) { close(); return; }
+        await moverStock([{ producto_id: p.id, cantidad: cant }], { tipo, nota: f.nota.value });
+        toast('Stock actualizado ✓'); close(); ctx.refresh();
+      }); };
+      f.onsubmit = save; el.querySelector('[data-save]').onclick = save;
+    },
+  });
+}
+
+function modalHistorial(p) {
+  const movs = all('movimientos').filter((m) => m.producto_id === p.id).sort((a, b) => (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at)).slice(0, 100);
+  const lotes = all('lotes').filter((l) => l.producto_id === p.id && l.estado === 'activo');
+  modal({
+    title: `Historial · ${p.nombre}`, wide: true,
+    body: `${lotes.length ? `<p>Lotes activos: ${lotes.map((l) => `<span class="badge">${num(l.cantidad)} u vence ${fmtDate(l.vencimiento)}</span>`).join(' ')}</p>` : ''}
+    ${movs.length ? `<table class="table compact"><thead><tr><th>Fecha</th><th>Movimiento</th><th class="r">Cantidad</th><th>Nota</th></tr></thead><tbody>
+      ${movs.map((m) => `<tr><td>${fmtDate(m.fecha)}</td><td>${esc(TIPOS_MOV[m.tipo] || m.tipo)}</td>
+      <td class="r ${m.cantidad < 0 ? 'neg' : 'pos'}">${m.cantidad > 0 ? '+' : ''}${num(m.cantidad)}</td><td class="muted">${esc(m.nota || '')}</td></tr>`).join('')}
+    </tbody></table>` : '<p class="muted">Sin movimientos.</p>'}`,
+    footer: '<button class="btn" data-close>Cerrar</button>',
+  });
+}
+
+// ---------------- Actualización masiva de precios ----------------
+function modalPrecios(ctx) {
+  modal({
+    title: 'Actualizar precios en bloque',
+    body: `<form id="fpr" class="stack">
+      <p class="muted small-text">Útil cuando un proveedor aumenta la lista: subís el costo un X% y el precio de venta se recalcula manteniendo tu % de ganancia.</p>
+      <label>Categoría<select name="cat"><option value="">Todas</option>${categoriasOrden().map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
+      <label>Proveedor<select name="prov"><option value="">Todos</option>${all('proveedores').map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
+      <label>Qué cambiar<select name="modo"><option value="costo">Aumentar el costo un %</option><option value="margen">Fijar el % de ganancia en…</option></select></label>
+      <label>Porcentaje<input name="valor" type="number" step="any" required placeholder="Ej: 8"></label>
+      <p id="prev" class="info"></p>
+    </form>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Aplicar</button>',
+    onMount(el, close) {
+      const f = el.querySelector('#fpr');
+      const sel = () => productosActivos().filter((p) => (!f.cat.value || p.categoria_id === f.cat.value) && (!f.prov.value || p.proveedor_id === f.prov.value));
+      const prev = () => {
+        const ps = sel(); const v = toNum(f.valor.value); const ej = ps[0];
+        let txt = `Se actualizan ${ps.length} productos.`;
+        if (ej && v) {
+          const costo = f.modo.value === 'costo' ? ej.costo * (1 + v / 100) : ej.costo;
+          const margen = f.modo.value === 'margen' ? v : ej.margen;
+          txt += ` Ejemplo: ${ej.nombre} pasa de ${money(ej.precio)} a ${money(precioDesde(costo, margen))}.`;
+        }
+        el.querySelector('#prev').textContent = txt;
+      };
+      f.oninput = prev; f.onchange = prev; prev();
+      el.querySelector('[data-save]').onclick = (e) => { if (!f.reportValidity()) return; busy(e.currentTarget, async () => {
+        const v = toNum(f.valor.value);
+        const rows = sel().map((p) => {
+          const costo = f.modo.value === 'costo' ? round2(p.costo * (1 + v / 100)) : +p.costo;
+          const margen = f.modo.value === 'margen' ? v : +p.margen;
+          return { ...p, costo, margen, precio: precioDesde(costo, margen) };
+        });
+        await upsert('productos', rows);
+        toast(`${rows.length} precios actualizados ✓`); close(); ctx.refresh();
+      }); };
+    },
+  });
+}
+
+// ---------------- Ingreso de mercadería (también usado al recibir un pedido) ----------------
+// prefill: { proveedor_id, items: [{producto_id, cantidad, costo}], pedido_id }
+export function abrirIngreso(prefill = {}, ctx) {
+  const lines = (prefill.items || []).filter((i) => byId('productos', i.producto_id))
+    .map((i) => ({ id: i.producto_id, cant: +i.cantidad || 1, costo: +(i.costo ?? byId('productos', i.producto_id).costo), venc: '' }));
+  modal({
+    title: prefill.pedido_id ? 'Recibir pedido' : 'Ingreso de mercadería', wide: true,
+    body: `<div class="form-grid">
+      <label>Proveedor<select id="prov"><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === prefill.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+      <label>Fecha<input type="date" id="fecha" value="${hoy()}" max="${hoy()}"></label>
+      <div class="span2"><input id="buscar" placeholder="🔎 Agregar producto (nombre o código)…" autofocus>
+        <button class="link small-text" id="crear">＋ El producto no existe, crearlo</button></div>
+    </div>
+    <div id="lines"></div>
+    <div class="form-grid">
+      <label class="check"><input type="checkbox" id="upd" checked> Actualizar costo y precio de venta si cambió el costo</label>
+      <label class="check"><input type="checkbox" id="pago"> Registrar el pago como gasto del día</label>
+      <label id="medio-wrap" hidden>Pagado con<select id="medio">${store.ajustes.medios.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
+    </div>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Confirmar ingreso</button>',
+    onMount(el, close) {
+      const drawLines = () => {
+        const total = lines.reduce((a, l) => a + l.cant * l.costo, 0);
+        el.querySelector('#lines').innerHTML = lines.length ? `<div class="table-wrap"><table class="table compact">
+          <thead><tr><th>Producto</th><th>Cantidad</th><th>Costo unit.</th><th>Vencimiento</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
+          ${lines.map((l, i) => { const p = byId('productos', l.id); return `<tr><td>${esc(p.nombre)}<br><small class="muted">stock ${num(p.stock)} · costo ant. ${money(p.costo)}</small></td>
+            <td><input type="number" step="any" min="0" class="qty" data-k="cant" data-i="${i}" value="${l.cant}"></td>
+            <td><input type="number" step="any" min="0" class="qty wide" data-k="costo" data-i="${i}" value="${l.costo}"></td>
+            <td><input type="date" data-k="venc" data-i="${i}" value="${l.venc}" ${p.controla_vencimiento ? '' : 'class="dim"'}></td>
+            <td class="r">${money(l.cant * l.costo)}</td><td><button class="icon-btn" data-rm="${i}">✕</button></td></tr>`; }).join('')}
+          </tbody><tfoot><tr><th colspan="4">Total</th><th class="r">${money(total)}</th><th></th></tr></tfoot></table></div>`
+          : '<p class="muted">Agregá los productos que llegaron.</p>';
+        el.querySelectorAll('#lines [data-k]').forEach((i) => (i.onchange = () => {
+          const l = lines[+i.dataset.i]; l[i.dataset.k] = i.dataset.k === 'venc' ? i.value : toNum(i.value); drawLines();
+        }));
+        el.querySelectorAll('#lines [data-rm]').forEach((b) => (b.onclick = () => { lines.splice(+b.dataset.rm, 1); drawLines(); }));
+      };
+      const add = (p) => { const l = lines.find((x) => x.id === p.id); if (l) l.cant++; else lines.push({ id: p.id, cant: 1, costo: +p.costo, venc: '' }); drawLines(); };
+      productPicker(el.querySelector('#buscar'), add);
+      el.querySelector('#crear').onclick = () => productoForm(null, { refresh: () => {} }, add);
+      el.querySelector('#pago').onchange = (e) => { el.querySelector('#medio-wrap').hidden = !e.target.checked; };
+      drawLines();
+      el.querySelector('[data-save]').onclick = (e) => busy(e.currentTarget, async () => {
+        const ls = lines.filter((l) => l.cant > 0);
+        if (!ls.length) return toast('Agregá al menos un producto', 'err');
+        const fecha = el.querySelector('#fecha').value || hoy();
+        const prov = el.querySelector('#prov').value || null;
+        const ref = prefill.pedido_id || 'ingreso-' + uid();
+        if (el.querySelector('#upd').checked) {
+          const cambios = ls.filter((l) => l.costo && l.costo !== +byId('productos', l.id).costo)
+            .map((l) => { const p = byId('productos', l.id); return { ...p, costo: l.costo, precio: precioDesde(l.costo, p.margen) }; });
+          if (cambios.length) await upsert('productos', cambios);
+        }
+        await moverStock(ls.map((l) => ({ producto_id: l.id, cantidad: l.cant, costo_unit: l.costo })), { tipo: 'ingreso', fecha, nota: prov ? `Proveedor: ${provNombre(prov)}` : '', ref });
+        const lotes = ls.filter((l) => l.venc).map((l) => ({ producto_id: l.id, cantidad: l.cant, vencimiento: l.venc, estado: 'activo', nota: '' }));
+        if (lotes.length) await insert('lotes', lotes);
+        const total = round2(ls.reduce((a, l) => a + l.cant * l.costo, 0));
+        if (el.querySelector('#pago').checked) {
+          await insert('egresos', { fecha, tipo: 'Pago a proveedor', proveedor_id: prov, medio_pago: el.querySelector('#medio').value, monto: total, descripcion: 'Ingreso de mercadería' });
+        }
+        if (prefill.pedido_id) await update('pedidos', prefill.pedido_id, { estado: 'recibido', recibido_fecha: fecha });
+        toast(`Ingreso registrado: ${ls.length} productos, ${money(total)} ✓`); close(); ctx.refresh();
+      });
+    },
+  });
+}

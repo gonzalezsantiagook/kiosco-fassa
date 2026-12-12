@@ -1,0 +1,218 @@
+// Estado en memoria + operaciones de negocio (stock, precios, etc.)
+import { db, TABLES, isDemo } from './db.js';
+import { uid, round2, hoy, addDays } from './ui.js';
+
+export const DEFAULT_AJUSTES = {
+  negocio: 'Kiosco Fassa',
+  medios: ['Efectivo', 'Transferencia / QR', 'Débito', 'Crédito'],
+  redondeo: 10,          // los precios de venta se redondean hacia arriba a este múltiplo
+  margen_defecto: 40,    // % de ganancia sugerido para productos nuevos
+  dias_alerta_venc: 15,  // avisar vencimientos con esta anticipación
+};
+
+export const TIPOS_EGRESO = ['Pago a proveedor', 'Gastos del local (luz, alquiler, etc.)', 'Sueldos / ayudante', 'Retiro del dueño', 'Otros'];
+
+export const TIPOS_MOV = {
+  venta: 'Venta', ingreso: 'Ingreso de mercadería', ajuste: 'Ajuste / conteo',
+  merma: 'Merma / rotura / vencido', consumo: 'Consumo propio', inicial: 'Stock inicial',
+};
+
+const DEFAULT_CATEGORIAS = [
+  { nombre: 'Cigarrillos', color: '#64748b' },
+  { nombre: 'Golosinas', color: '#db2777' },
+  { nombre: 'Bebidas', color: '#0284c7' },
+  { nombre: 'Almacén y snacks', color: '#d97706' },
+  { nombre: 'Varios (cargas, librería, regalería)', color: '#7c3aed' },
+];
+
+export const store = { data: {}, ajustes: { ...DEFAULT_AJUSTES } };
+
+export const all = (t) => store.data[t] || (store.data[t] = []);
+export const byId = (t, id) => all(t).find((r) => r.id === id);
+export const productosActivos = () => all('productos').filter((p) => p.activo !== false)
+  .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+export const categoriasOrden = () => [...all('categorias')].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+export const catNombre = (id) => byId('categorias', id)?.nombre || 'Sin categoría';
+export const catColor = (id) => byId('categorias', id)?.color || '#94a3b8';
+export const provNombre = (id) => byId('proveedores', id)?.nombre || 'Sin proveedor';
+export const esEfectivo = (medio) => /efectivo/i.test(medio || '');
+
+export async function loadAll() {
+  const res = await Promise.all(TABLES.map((t) => db.list(t)));
+  TABLES.forEach((t, i) => { store.data[t] = res[i]; });
+  store.ajustes = { ...DEFAULT_AJUSTES, ...(byId('ajustes', 'general')?.data || {}) };
+}
+
+export async function insert(t, rows) {
+  rows = [].concat(rows).map((r) => ({ id: uid(), created_at: new Date().toISOString(), ...r }));
+  await db.insert(t, rows);
+  all(t).push(...rows);
+  return rows;
+}
+
+export async function upsert(t, rows) {
+  rows = [].concat(rows);
+  await db.upsert(t, rows);
+  for (const r of rows) {
+    const cur = byId(t, r.id);
+    if (cur) Object.assign(cur, r); else all(t).push(r);
+  }
+}
+
+export async function update(t, id, patch) {
+  await db.update(t, id, patch);
+  const r = byId(t, id);
+  if (r) Object.assign(r, patch);
+  return r;
+}
+
+export async function remove(t, ids) {
+  ids = [].concat(ids);
+  await db.remove(t, ids);
+  store.data[t] = all(t).filter((r) => !ids.includes(r.id));
+}
+
+export async function saveAjustes(patch) {
+  store.ajustes = { ...store.ajustes, ...patch };
+  await upsert('ajustes', [{ id: 'general', data: store.ajustes, created_at: new Date().toISOString() }]);
+}
+
+// ---------- Precios ----------
+export function redondear(v) {
+  const r = +store.ajustes.redondeo || 1;
+  return Math.ceil(v / r - 1e-9) * r;
+}
+export const precioDesde = (costo, margen) => redondear((+costo || 0) * (1 + (+margen || 0) / 100));
+export const margenDesde = (costo, precio) => (+costo > 0 ? round2(((+precio / +costo) - 1) * 100) : 0);
+
+// ---------- Stock ----------
+// items: [{producto_id, cantidad (+ suma / - resta), costo_unit?, precio_unit?, tipo?, nota?, ref?}]
+export async function moverStock(items, { tipo, fecha = hoy(), nota = '', ref = null } = {}) {
+  items = items.filter((i) => i.cantidad && byId('productos', i.producto_id));
+  if (!items.length) return [];
+  const movs = items.map((i) => {
+    const p = byId('productos', i.producto_id);
+    return {
+      fecha, producto_id: p.id, tipo: i.tipo || tipo, cantidad: round2(i.cantidad),
+      costo_unit: i.costo_unit ?? p.costo, precio_unit: i.precio_unit ?? p.precio,
+      nota: i.nota ?? nota, ref: i.ref ?? ref,
+    };
+  });
+  const saved = await insert('movimientos', movs);
+  const nuevos = new Map();
+  for (const m of movs) {
+    const p = nuevos.get(m.producto_id) || { ...byId('productos', m.producto_id) };
+    p.stock = round2((+p.stock || 0) + m.cantidad);
+    nuevos.set(p.id, p);
+  }
+  await upsert('productos', [...nuevos.values()]);
+  return saved;
+}
+
+// Revierte (borra) los movimientos asociados a una referencia y devuelve el stock.
+export async function anularMovimientos(ref) {
+  const movs = all('movimientos').filter((m) => m.ref === ref);
+  if (!movs.length) return;
+  const nuevos = new Map();
+  for (const m of movs) {
+    const p = nuevos.get(m.producto_id) || (byId('productos', m.producto_id) && { ...byId('productos', m.producto_id) });
+    if (!p) continue;
+    p.stock = round2((+p.stock || 0) - m.cantidad);
+    nuevos.set(p.id, p);
+  }
+  await upsert('productos', [...nuevos.values()]);
+  await remove('movimientos', movs.map((m) => m.id));
+}
+
+export const stockBajo = (p) => +p.stock <= +(p.stock_minimo || 0);
+export function cantidadSugerida(p) {
+  const ideal = +p.stock_ideal || (+p.stock_minimo || 0) * 2 || 1;
+  return Math.max(Math.ceil(ideal - (+p.stock || 0)), 1);
+}
+
+// ---------- Primer uso ----------
+export async function seedIfEmpty() {
+  if (!all('categorias').length) {
+    await insert('categorias', DEFAULT_CATEGORIAS.map((c, i) => ({ ...c, orden: i })));
+  }
+  if (!byId('ajustes', 'general')) await saveAjustes({});
+}
+
+// ---------- Datos de ejemplo (para probar en modo demo) ----------
+export async function cargarDatosEjemplo() {
+  const cats = categoriasOrden();
+  const C = (i) => cats[i]?.id || null;
+  const provs = await insert('proveedores', [
+    { nombre: 'Distribuidora Costa', telefono: '2291 400000', dias_visita: 'Lunes y jueves', notas: 'Golosinas y snacks' },
+    { nombre: 'Tabacalera Sur', telefono: '2291 411111', dias_visita: 'Martes', notas: '' },
+    { nombre: 'Bebidas del Atlántico', telefono: '2291 422222', dias_visita: 'Miércoles y sábado', notas: '' },
+  ]);
+  const P = (i) => provs[i].id;
+  const base = [
+    ['Marlboro Box 20', 0, 1, 3800, 18, 24, 20], ['Philip Morris Box 20', 0, 1, 3500, 18, 20, 15],
+    ['Chesterfield 20', 0, 1, 3000, 18, 14, 10], ['Lucky Strike 20', 0, 1, 3300, 18, 5, 10],
+    ['Alfajor Jorgito', 1, 0, 600, 60, 40, 24], ['Alfajor Guaymallén', 1, 0, 300, 70, 8, 30],
+    ['Chicle Beldent', 1, 0, 450, 70, 30, 20], ['Turrón Misky', 1, 0, 250, 80, 3, 20],
+    ['Chocolate Milka 55g', 1, 0, 1600, 50, 12, 10], ['Caramelos Sugus (u)', 1, 0, 40, 100, 150, 100],
+    ['Coca-Cola 500ml', 2, 2, 1300, 45, 22, 24], ['Coca-Cola 1,5L', 2, 2, 2300, 40, 9, 12],
+    ['Agua mineral 500ml', 2, 2, 650, 60, 30, 24], ['Speed 250ml', 2, 2, 1200, 50, 4, 12],
+    ['Cerveza lata 473ml', 2, 2, 1500, 45, 36, 24], ['Gatorade 500ml', 2, 2, 1400, 45, 6, 12],
+    ['Papas fritas 80g', 3, 0, 1300, 45, 10, 12], ['Galletitas Oreo', 3, 0, 1100, 45, 7, 10],
+    ['Pan lactal', 3, 0, 2200, 35, 2, 5], ['Leche 1L', 3, 0, 1300, 30, 8, 12],
+    ['Encendedor', 4, 0, 500, 100, 25, 10], ['Pilas AA (par)', 4, 0, 1500, 60, 6, 6],
+    ['Cuaderno', 4, 0, 1800, 60, 5, 4], ['Protector solar sachet', 4, 0, 900, 70, 2, 10],
+  ];
+  const prods = await insert('productos', base.map(([nombre, ci, pi, costo, margen, stock, min]) => ({
+    nombre, categoria_id: C(ci), proveedor_id: P(pi), codigo: '', unidad: 'u', costo, margen,
+    precio: precioDesde(costo, margen), stock, stock_minimo: min, stock_ideal: min * 2,
+    controla_vencimiento: [1, 2, 3].includes(ci), activo: true, notas: '',
+  })));
+
+  // 45 días de historia
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const medios = store.ajustes.medios;
+  const ventas = []; const movs = []; const egresos = []; const cierres = [];
+  const h = hoy();
+  let caja = 20000;
+  for (let d = 45; d >= 1; d--) {
+    const f = addDays(h, -d);
+    const finde = [0, 6].includes(new Date(f + 'T12:00').getDay());
+    let efectivo = 0;
+    cats.forEach((c, ci) => {
+      const baseCat = [60000, 35000, 45000, 25000, 12000][ci] || 10000;
+      medios.forEach((m, mi) => {
+        const share = [0.55, 0.3, 0.1, 0.05][mi] || 0.05;
+        const monto = Math.round(baseCat * share * (finde ? 1.4 : 1) * (0.6 + rnd() * 0.8) / 10) * 10;
+        if (monto > 0) ventas.push({ fecha: f, categoria_id: c.id, medio_pago: m, monto, nota: 'Carga de cierre' });
+        if (mi === 0) efectivo += monto;
+      });
+    });
+    for (const p of prods) {
+      const q = Math.floor(rnd() * (p.precio < 500 ? 12 : 5) * (finde ? 1.4 : 1));
+      if (q > 0) movs.push({ fecha: f, producto_id: p.id, tipo: 'venta', cantidad: -q, costo_unit: p.costo, precio_unit: p.precio, nota: 'Cierre del día', ref: null });
+    }
+    let egEf = 0;
+    if (d % 7 === 0) { egresos.push({ fecha: f, tipo: 'Pago a proveedor', medio_pago: 'Efectivo', monto: 85000, proveedor_id: P(0), descripcion: 'Pedido semanal' }); egEf += 85000; }
+    // al cerrar, el dueño retira todo menos $20.000 de cambio
+    const retiro = Math.max(caja + efectivo - egEf - 20000, 0);
+    if (retiro) { egresos.push({ fecha: f, tipo: 'Retiro del dueño', medio_pago: 'Efectivo', monto: retiro, descripcion: 'Retiro al cierre' }); egEf += retiro; }
+    const esperado = caja + efectivo - egEf;
+    const contado = esperado + (rnd() < 0.2 ? -Math.round(rnd() * 3) * 500 : 0);
+    cierres.push({ fecha: f, efectivo_inicial: caja, efectivo_esperado: esperado, efectivo_contado: contado, diferencia: contado - esperado, total_ventas: 0, notas: '' });
+    caja = contado;
+  }
+  await insert('ventas', ventas);
+  await insert('movimientos', movs);
+  await insert('egresos', egresos);
+  await insert('cierres', cierres);
+  await insert('lotes', [
+    { producto_id: prods[8].id, cantidad: 6, vencimiento: addDays(h, 5), estado: 'activo', nota: '' },
+    { producto_id: prods[18].id, cantidad: 2, vencimiento: addDays(h, 2), estado: 'activo', nota: '' },
+    { producto_id: prods[19].id, cantidad: 8, vencimiento: addDays(h, 12), estado: 'activo', nota: '' },
+    { producto_id: prods[17].id, cantidad: 7, vencimiento: addDays(h, -1), estado: 'activo', nota: '' },
+    { producto_id: prods[4].id, cantidad: 24, vencimiento: addDays(h, 60), estado: 'activo', nota: '' },
+  ]);
+}
+
+export { isDemo };

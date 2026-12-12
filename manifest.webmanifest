@@ -1,0 +1,12 @@
+{
+  "name": "Kiosco Fassa · Gestión",
+  "short_name": "Fassa",
+  "start_url": "./#/inicio",
+  "display": "standalone",
+  "background_color": "#f6f3ee",
+  "theme_color": "#d6392b",
+  "lang": "es-AR",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
