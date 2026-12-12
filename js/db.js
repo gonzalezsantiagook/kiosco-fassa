@@ -26,6 +26,18 @@ function check({ error }) {
   if (error) throw new Error(error.message || String(error));
 }
 
+// Si la base todavía no tiene la columna "vendedor" (falta correr la migración),
+// guarda igual sin ese dato en vez de fallar.
+export let faltaMigracion = false;
+async function conReintento(rows, fn) {
+  const res = await fn(rows);
+  if (res.error && /vendedor/.test(res.error.message || '')) {
+    faltaMigracion = true;
+    return fn(rows.map(({ vendedor, ...r }) => r));
+  }
+  return res;
+}
+
 export const db = {
   async getUser() {
     if (isDemo) return { email: 'modo demo' };
@@ -70,7 +82,7 @@ export const db = {
       return lsSave(d);
     }
     const c = await sb();
-    check(await c.from(table).insert(rows));
+    check(await conReintento(rows, (r) => c.from(table).insert(r)));
   },
 
   async upsert(table, rows) {
@@ -85,7 +97,7 @@ export const db = {
       return lsSave(d);
     }
     const c = await sb();
-    check(await c.from(table).upsert(rows));
+    check(await conReintento(rows, (r) => c.from(table).upsert(r)));
   },
 
   async update(table, id, patch) {

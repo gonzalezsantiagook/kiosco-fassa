@@ -25,14 +25,15 @@ export function render(el, ctx) {
     <div class="kpi"><span>Mercadería a precio de venta</span><b>${money(valVenta)}</b><small>ganancia potencial ${money(valVenta - valCosto)}</small></div>
   </div>
   <div class="actions-row">
-    <button class="btn primary" id="nuevo">＋ Nuevo producto</button>
-    <button class="btn" id="ingreso">📥 Ingreso de mercadería</button>
-    <button class="btn" id="precios">💲 Actualizar precios</button>
-    <button class="btn ghost" id="csv">⬇ Exportar</button>
+    <button class="btn primary" id="nuevo"><i data-ic="plus"></i>Nuevo producto</button>
+    <a class="btn" href="#/carga"><i data-ic="mic"></i>Carga rápida</a>
+    <button class="btn" id="ingreso"><i data-ic="inbox"></i>Ingreso de mercadería</button>
+    <button class="btn" id="precios"><i data-ic="tag"></i>Actualizar precios</button>
+    <button class="btn ghost" id="csv"><i data-ic="download"></i>Exportar</button>
   </div>
   <section class="card">
     <div class="toolbar tight">
-      <input id="q" placeholder="🔎 Buscar por nombre o código" value="${esc(st.q)}">
+      <input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">
       <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
       <div class="seg">
         ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock']].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
@@ -50,9 +51,9 @@ export function render(el, ctx) {
         <td data-l="Ganancia" class="r">${pct(p.margen)}<br><small class="muted">${money(p.precio - p.costo)}</small></td>
         <td data-l="Precio" class="r"><b>${money(p.precio)}</b></td>
         <td class="r nowrap"><button class="btn small" data-aj="${p.id}" title="Ajustar stock">±</button>
-          <button class="btn small" data-hist="${p.id}" title="Historial">🕘</button>
-          <button class="btn small" data-ed="${p.id}" title="Editar">✏️</button></td></tr>`).join('')
-        || `<tr><td colspan="8" class="muted">${all('productos').length ? 'No hay productos con ese filtro.' : 'Todavía no cargaste productos. Empezá con "＋ Nuevo producto".'}</td></tr>`}
+          <button class="btn small" data-hist="${p.id}" title="Historial"><i data-ic="history"></i></button>
+          <button class="btn small" data-ed="${p.id}" title="Editar"><i data-ic="edit"></i></button></td></tr>`).join('')
+        || `<tr><td colspan="8" class="muted">${all('productos').length ? 'No hay productos con ese filtro.' : 'Todavía no cargaste productos. Usá la <a href="#/carga">carga rápida</a> para cargar muchos de una vez (dictando o pegando una lista).'}</td></tr>`}
       </tbody></table></div>
   </section>`;
 
@@ -155,11 +156,11 @@ function modalAjuste(p, ctx) {
     body: `<form id="fa" class="stack">
       <p>Stock actual: <b>${num(p.stock)} ${esc(p.unidad || '')}</b></p>
       <label>Motivo<select name="tipo">
-        <option value="ingreso">📥 Entró mercadería (+)</option>
-        <option value="merma">🗑 Merma / rotura / vencido (−)</option>
-        <option value="consumo">☕ Consumo propio (−)</option>
-        <option value="venta">💵 Venta no registrada (−)</option>
-        <option value="conteo">🔢 Conté y hay exactamente…</option></select></label>
+        <option value="ingreso"><i data-ic="inbox"></i>Entró mercadería (+)</option>
+        <option value="merma"><i data-ic="trash"></i>Merma / rotura / vencido (−)</option>
+        <option value="consumo">Consumo propio (−)</option>
+        <option value="venta">Venta no registrada (−)</option>
+        <option value="conteo">Conté y hay exactamente…</option></select></label>
       <label id="lbl-cant">Cantidad<input name="cant" type="number" step="any" min="0" required autofocus></label>
       <label>Nota<input name="nota" placeholder="Opcional"></label>
     </form>`,
@@ -244,8 +245,8 @@ export function abrirIngreso(prefill = {}, ctx) {
     body: `<div class="form-grid">
       <label>Proveedor<select id="prov"><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === prefill.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
       <label>Fecha<input type="date" id="fecha" value="${hoy()}" max="${hoy()}"></label>
-      <div class="span2"><input id="buscar" placeholder="🔎 Agregar producto (nombre o código)…" autofocus>
-        <button class="link small-text" id="crear">＋ El producto no existe, crearlo</button></div>
+      <div class="span2"><input id="buscar" placeholder="Agregar producto (nombre o código)…" autofocus>
+        <button class="link small-text" id="crear"><i data-ic="plus"></i>El producto no existe, crearlo</button></div>
     </div>
     <div id="lines"></div>
     <div class="form-grid">
@@ -263,7 +264,7 @@ export function abrirIngreso(prefill = {}, ctx) {
             <td><input type="number" step="any" min="0" class="qty" data-k="cant" data-i="${i}" value="${l.cant}"></td>
             <td><input type="number" step="any" min="0" class="qty wide" data-k="costo" data-i="${i}" value="${l.costo}"></td>
             <td><input type="date" data-k="venc" data-i="${i}" value="${l.venc}" ${p.controla_vencimiento ? '' : 'class="dim"'}></td>
-            <td class="r">${money(l.cant * l.costo)}</td><td><button class="icon-btn" data-rm="${i}">✕</button></td></tr>`; }).join('')}
+            <td class="r">${money(l.cant * l.costo)}</td><td><button class="icon-btn" data-rm="${i}"><i data-ic="close"></i></button></td></tr>`; }).join('')}
           </tbody><tfoot><tr><th colspan="4">Total</th><th class="r">${money(total)}</th><th></th></tr></tfoot></table></div>`
           : '<p class="muted">Agregá los productos que llegaron.</p>';
         el.querySelectorAll('#lines [data-k]').forEach((i) => (i.onchange = () => {

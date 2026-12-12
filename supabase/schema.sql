@@ -72,6 +72,7 @@ create table if not exists ventas (
   producto_id uuid references productos(id) on delete set null,
   cantidad numeric,
   nota text,
+  vendedor text,
   created_at timestamptz not null default now()
 );
 
@@ -84,6 +85,7 @@ create table if not exists egresos (
   monto numeric not null,
   proveedor_id uuid references proveedores(id) on delete set null,
   descripcion text,
+  vendedor text,
   created_at timestamptz not null default now()
 );
 
@@ -96,6 +98,7 @@ create table if not exists cierres (
   diferencia numeric,
   total_ventas numeric,
   notas text,
+  vendedor text,
   created_at timestamptz not null default now()
 );
 

@@ -1,4 +1,4 @@
-import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor } from '../store.js';
+import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, getVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2 } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
 
@@ -15,12 +15,16 @@ export function render(el, ctx) {
   const porCat = cats.map((c) => ({ c, v: ventas.filter((v) => v.categoria_id === c.id).reduce((a, v) => a + +v.monto, 0) }));
   const porMedio = medios.map((m) => ({ m, v: ventas.filter((v) => v.medio_pago === m).reduce((a, v) => a + +v.monto, 0) }));
 
+  const vend = getVendedor();
+  const vendedores = store.ajustes.vendedores || [];
+  const porVend = [...new Set(ventas.map((v) => v.vendedor || ''))].map((n) => ({ n, v: ventas.filter((x) => (x.vendedor || '') === n).reduce((a, x) => a + +x.monto, 0) }));
   el.innerHTML = `
+  ${vendedores.length && !vend ? `<div class="notice"><i data-ic="user"></i><span>Elegí quién está atendiendo para registrar las ventas a su nombre.</span><button class="btn small primary" data-pick-vend>Elegir</button></div>` : ''}
   <div class="toolbar">
     <label class="inline">Fecha <input type="date" id="fecha" value="${st.fecha}" max="${hoy()}"></label>
     <div class="seg">
-      <button data-modo="categoria" class="${st.modo === 'categoria' ? 'on' : ''}">⚡ Rápida por categoría</button>
-      <button data-modo="producto" class="${st.modo === 'producto' ? 'on' : ''}">🔎 Por producto</button>
+      <button data-modo="categoria" class="${st.modo === 'categoria' ? 'on' : ''}">Rápida por categoría</button>
+      <button data-modo="producto" class="${st.modo === 'producto' ? 'on' : ''}">Por producto</button>
     </div>
   </div>
   <div class="grid-2 wide-left">
@@ -32,17 +36,19 @@ export function render(el, ctx) {
       </div>
       <hr>
       <div class="mini-grid">${porMedio.map(({ m, v }) => `<div>${esc(m)}<b>${money(v)}</b></div>`).join('')}</div>
+      ${porVend.length > 1 || (porVend[0] && porVend[0].n) ? `<hr><div class="mini-grid">${porVend.map(({ n, v }) => `<div><i data-ic="user"></i>${esc(n || 'Sin asignar')}<b>${money(v)}</b></div>`).join('')}</div>` : ''}
       <h4>Registros (${ventas.length})</h4>
       <div class="list-scroll">${ventas.length ? `<table class="table compact"><tbody>${ventas.map((v) => `
         <tr><td class="muted">${hora(v.created_at)}</td>
           <td><i class="dot" style="background:${esc(catColor(v.categoria_id))}"></i>${esc(v.producto_id ? `${num(v.cantidad)} × ${byId('productos', v.producto_id)?.nombre || v.nota}` : catNombre(v.categoria_id))}
             ${!v.producto_id && v.nota ? `<br><small class="muted">${esc(v.nota)}</small>` : ''}</td>
-          <td><small>${esc(v.medio_pago)}</small></td><td class="r"><b>${money(v.monto)}</b></td>
-          <td><button class="icon-btn" data-del="${v.id}" title="Borrar">🗑</button></td></tr>`).join('')}</tbody></table>`
+          <td><small>${esc(v.medio_pago)}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(v.monto)}</b></td>
+          <td><button class="icon-btn" data-del="${v.id}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`).join('')}</tbody></table>`
         : '<p class="muted">Todavía no hay ventas registradas este día.</p>'}</div>
     </section>
   </div>`;
 
+  el.querySelector('[data-pick-vend]')?.addEventListener('click', () => document.querySelector('[data-vend]')?.click());
   el.querySelector('#fecha').onchange = (e) => { st.fecha = e.target.value || hoy(); ctx.refresh(); };
   el.querySelectorAll('[data-modo]').forEach((b) => (b.onclick = () => { st.modo = b.dataset.modo; ctx.refresh(); }));
   el.querySelectorAll('input[name=medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
@@ -85,7 +91,7 @@ function bindCategoria(el, ctx) {
     const m = toNum(monto.value);
     if (m <= 0) return toast('Ingresá un importe', 'err');
     await busy(e.target.querySelector('button[type=submit]'), async () => {
-      await insert('ventas', { fecha: st.fecha, categoria_id: st.cat, medio_pago: st.medio, monto: m, nota: el.querySelector('#nota').value.trim() });
+      await insert('ventas', { fecha: st.fecha, categoria_id: st.cat, medio_pago: st.medio, monto: m, nota: el.querySelector('#nota').value.trim(), vendedor: getVendedor() || null });
       toast(`${money(m)} en ${catNombre(st.cat)} ✓`);
       ctx.refresh();
     });
@@ -96,14 +102,14 @@ function formProducto(medios) {
   const total = st.cart.reduce((a, l) => a + l.cant * l.precio, 0);
   return `<h3>Venta por producto</h3>
   <p class="muted small-text">Buscá por nombre o escaneá el código de barras. Se descuenta del stock automáticamente.</p>
-  <div><input id="buscar" placeholder="🔎 Buscar producto o escanear código…" class="input-big" autofocus></div>
+  <div><input id="buscar" placeholder="Buscar producto o escanear código…" class="input-big" autofocus></div>
   ${st.cart.length ? `<table class="table compact cart"><thead><tr><th>Producto</th><th>Cant.</th><th class="r">Precio</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
     ${st.cart.map((l, i) => {
       const p = byId('productos', l.id);
       return `<tr><td>${esc(p?.nombre)}${p && +p.stock < l.cant ? '<br><small class="error">stock insuficiente</small>' : ''}</td>
       <td><input type="number" step="any" min="0" class="qty" data-qty="${i}" value="${l.cant}"></td>
       <td class="r"><input type="number" step="any" min="0" class="qty wide" data-precio="${i}" value="${l.precio}"></td>
-      <td class="r">${money(l.cant * l.precio)}</td><td><button class="icon-btn" data-rm="${i}">✕</button></td></tr>`;
+      <td class="r">${money(l.cant * l.precio)}</td><td><button class="icon-btn" data-rm="${i}"><i data-ic="close"></i></button></td></tr>`;
     }).join('')}</tbody></table>` : '<p class="muted empty-cart">El carrito está vacío.</p>'}
   <div class="total-row"><span>Total</span><b>${money(total)}</b></div>
   <label>Forma de pago</label>${medioChips(medios, st.medio)}
@@ -128,7 +134,7 @@ function bindProducto(el, ctx) {
     if (!lines.length) return;
     const rows = await insert('ventas', lines.map((l) => {
       const p = byId('productos', l.id);
-      return { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre };
+      return { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: getVendedor() || null };
     }));
     await moverStock(lines.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
       { tipo: 'venta', fecha: st.fecha, nota: 'Venta por producto' });

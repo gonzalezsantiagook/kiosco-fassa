@@ -19,26 +19,28 @@ export function render(el, ctx) {
         <label>Avisar vencimientos con (días de anticipación)<input name="dias_alerta_venc" type="number" min="1" value="${a.dias_alerta_venc}"></label>
         <label>Formas de pago <small class="muted">(una por línea; la que diga "Efectivo" se usa para el arqueo)</small>
           <textarea name="medios" rows="4">${esc(a.medios.join('\n'))}</textarea></label>
+        <label>Vendedores <small class="muted">(uno por línea)</small>
+          <textarea name="vendedores" rows="3">${esc((a.vendedores || []).join('\n'))}</textarea></label>
         <button class="btn primary">Guardar</button>
       </form>
     </section>
 
     <section class="card">
-      <div class="card-head"><h3>Categorías</h3><button class="btn small" id="add-cat">＋ Agregar</button></div>
+      <div class="card-head"><h3>Categorías</h3><button class="btn small" id="add-cat"><i data-ic="plus"></i>Agregar</button></div>
       <p class="muted small-text">Pocas y claras (4 a 6). Se usan para la venta rápida y los informes.</p>
       <table class="table compact"><tbody>${cats.map((c, i) => `<tr>
         <td><input type="color" value="${esc(c.color || '#94a3b8')}" data-color="${c.id}"></td>
         <td><input value="${esc(c.nombre)}" data-nombre="${c.id}"></td>
         <td class="nowrap"><button class="icon-btn" data-up="${i}" ${i ? '' : 'disabled'}>↑</button>
-        <button class="icon-btn" data-del-cat="${c.id}">🗑</button></td></tr>`).join('')}</tbody></table>
+        <button class="icon-btn" data-del-cat="${c.id}"><i data-ic="trash"></i></button></td></tr>`).join('')}</tbody></table>
     </section>
   </div>
 
   <section class="card">
-    <div class="card-head"><h3>Proveedores</h3><button class="btn small" id="add-prov">＋ Agregar proveedor</button></div>
+    <div class="card-head"><h3>Proveedores</h3><button class="btn small" id="add-prov"><i data-ic="plus"></i>Agregar proveedor</button></div>
     ${provs.length ? `<div class="table-wrap"><table class="table compact"><thead><tr><th>Nombre</th><th>WhatsApp</th><th>Días de visita</th><th>Notas</th><th></th></tr></thead><tbody>
       ${provs.map((p) => `<tr><td><b>${esc(p.nombre)}</b></td><td>${esc(p.telefono || '')}</td><td>${esc(p.dias_visita || '')}</td><td class="muted">${esc(p.notas || '')}</td>
-      <td class="nowrap"><button class="btn small" data-ed-prov="${p.id}">✏️</button><button class="icon-btn" data-del-prov="${p.id}">🗑</button></td></tr>`).join('')}
+      <td class="nowrap"><button class="btn small" data-ed-prov="${p.id}"><i data-ic="edit"></i></button><button class="icon-btn" data-del-prov="${p.id}"><i data-ic="trash"></i></button></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="muted">Sin proveedores. Agregalos para armar pedidos y mandarlos por WhatsApp.</p>'}
   </section>
 
@@ -46,9 +48,9 @@ export function render(el, ctx) {
     <h3>Copia de seguridad</h3>
     <p class="muted small-text">Descargá un archivo con todos los datos. Recomendado: una vez por semana, guardarlo en el mail o Google Drive.</p>
     <div class="actions-row">
-      <button class="btn" id="backup">⬇ Descargar copia</button>
-      <label class="btn ghost">⬆ Restaurar copia<input type="file" id="restore" accept=".json" hidden></label>
-      ${isDemo ? '<button class="btn" id="demo">🧪 Cargar datos de ejemplo</button><button class="btn danger" id="wipe">Borrar todo (demo)</button>' : ''}
+      <button class="btn" id="backup"><i data-ic="download"></i>Descargar copia</button>
+      <label class="btn ghost"><i data-ic="carga"></i>Restaurar copia<input type="file" id="restore" accept=".json" hidden></label>
+      ${isDemo ? '<button class="btn" id="demo">Cargar datos de ejemplo</button><button class="btn danger" id="wipe">Borrar todo (demo)</button>' : ''}
     </div>
   </section>`;
 
@@ -58,7 +60,7 @@ export function render(el, ctx) {
     const medios = d.medios.split('\n').map((s) => s.trim()).filter(Boolean);
     if (!medios.length) return toast('Tiene que haber al menos una forma de pago', 'err');
     busy(e.target.querySelector('button'), async () => {
-      await saveAjustes({ negocio: d.negocio.trim() || 'Kiosco Fassa', redondeo: +d.redondeo, margen_defecto: toNum(d.margen_defecto), dias_alerta_venc: toNum(d.dias_alerta_venc) || 15, medios });
+      await saveAjustes({ negocio: d.negocio.trim() || 'Kiosco Fassa', redondeo: +d.redondeo, margen_defecto: toNum(d.margen_defecto), dias_alerta_venc: toNum(d.dias_alerta_venc) || 15, medios, vendedores: d.vendedores.split('\n').map((x) => x.trim()).filter(Boolean) });
       toast('Ajustes guardados ✓'); ctx.refresh();
     });
   };

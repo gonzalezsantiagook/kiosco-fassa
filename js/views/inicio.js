@@ -44,16 +44,17 @@ export function render(el, ctx) {
     <div class="kpi"><span>Gastos / retiros hoy</span><b>${money(sum(egHoy))}</b><small>${egHoy.length} movimientos</small></div>
   </div>
 
+  ${prods.length ? '' : `<div class="notice"><i data-ic="carga"></i><span><b>Empezá cargando los productos.</b> Con la carga rápida podés dictarlos o pegar una lista de Excel.</span><a class="btn small primary" href="#/carga">Carga rápida</a></div>`}
   <div class="actions-row">
-    <a class="btn primary big" href="#/ventas">＋ Registrar venta</a>
-    <a class="btn big" href="#/cierre">🔒 Cierre de caja</a>
-    <a class="btn big" href="#/pedidos">🛒 Armar pedido</a>
+    <a class="btn primary big" href="#/ventas"><i data-ic="plus"></i>Registrar venta</a>
+    <a class="btn big" href="#/cierre"><i data-ic="cierre"></i>Cierre de caja</a>
+    <a class="btn big" href="#/pedidos"><i data-ic="pedidos"></i>Armar pedido</a>
   </div>
 
   <div class="grid-2">
     <section class="card">
       <h3>Pendientes de hoy</h3>
-      <ul class="checklist">${tareas.map((t) => `<li class="${t.ok ? 'done' : ''}"><a href="#/${t.r}"><span>${t.ok ? '✅' : '⬜'}</span>${t.txt}</a></li>`).join('')}</ul>
+      <ul class="checklist">${tareas.map((t) => `<li class="${t.ok ? 'done' : ''}"><a href="#/${t.r}"><span class="chk">${t.ok ? '<i data-ic="check"></i>' : ''}</span>${t.txt}</a></li>`).join('')}</ul>
       ${cierreHoy ? `<p class="muted">Caja cerrada · diferencia ${money(cierreHoy.diferencia)}</p>` : ''}
     </section>
     <section class="card">
@@ -64,16 +65,16 @@ export function render(el, ctx) {
 
   <div class="grid-2">
     <section class="card">
-      <div class="card-head"><h3>⚠️ Stock bajo <span class="badge warn">${bajos.length}</span></h3><a href="#/pedidos" class="btn small">Armar pedido</a></div>
+      <div class="card-head"><h3><i data-ic="alert"></i>Stock bajo <span class="badge warn">${bajos.length}</span></h3><a href="#/pedidos" class="btn small">Armar pedido</a></div>
       ${sinStock.length ? `<p class="error small-text">${sinStock.length} producto(s) sin stock</p>` : ''}
       ${bajos.length ? `<table class="table compact"><thead><tr><th>Producto</th><th class="r">Stock</th><th class="r">Mínimo</th></tr></thead><tbody>
         ${bajos.slice(0, 10).map((p) => `<tr><td>${esc(p.nombre)}<br><small class="muted">${esc(catNombre(p.categoria_id))}</small></td>
           <td class="r"><span class="badge ${+p.stock <= 0 ? 'danger' : 'warn'}">${num(p.stock)}</span></td><td class="r">${num(p.stock_minimo)}</td></tr>`).join('')}
         </tbody></table>${bajos.length > 10 ? `<a href="#/stock?f=bajo" class="muted">Ver los ${bajos.length}…</a>` : ''}`
-        : '<p class="muted">Todo en orden 👌</p>'}
+        : '<p class="muted">Todo en orden </p>'}
     </section>
     <section class="card">
-      <div class="card-head"><h3>⏰ Próximos vencimientos <span class="badge warn">${lotes.length}</span></h3><a href="#/vencimientos" class="btn small">Ver todos</a></div>
+      <div class="card-head"><h3><i data-ic="venc"></i>Próximos vencimientos <span class="badge warn">${lotes.length}</span></h3><a href="#/vencimientos" class="btn small">Ver todos</a></div>
       ${lotes.length ? `<table class="table compact"><tbody>${lotes.slice(0, 8).map((l) => {
         const d = daysBetween(h, l.vencimiento);
         return `<tr><td>${esc(byId('productos', l.producto_id)?.nombre || '—')}<br><small class="muted">${num(l.cantidad)} u · vence ${fmtDate(l.vencimiento)}</small></td>

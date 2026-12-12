@@ -142,17 +142,64 @@ export function downloadFile(filename, content, type = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Marca: logo de Kiosco Fassa (toldo + "fassa.") ----------
+// ---------- Marca: logo de Kiosco Fassa (toldo + FASSA + — KIOSCO —) ----------
 export function toldoSVG(cls = '') {
   const w = 40.8; let panels = '';
   for (let i = 0; i < 5; i++) {
     const x = i * w; const red = i % 2 === 0;
-    panels += `<path d="M${x + 1} 8 V34 a${w / 2 - 1} ${w / 2 - 1} 0 0 0 ${w - 2} 0 V8 Z" fill="${red ? 'var(--brand)' : 'var(--cream)'}" stroke="var(--brand)" stroke-width="2.4"/>`;
+    panels += `<path d="M${x + 1} 8 V30 a${w / 2 - 1} ${w / 2 - 1} 0 0 0 ${w - 2} 0 V8 Z" fill="${red ? 'var(--brand)' : 'var(--paper)'}" stroke="var(--brand)" stroke-width="2.4"/>`;
   }
-  return `<svg class="toldo ${cls}" viewBox="0 0 204 56" aria-hidden="true">${panels}
-    <rect x="0" y="0" width="204" height="12" rx="2" fill="var(--brand)"/>
-    <text x="183.6" y="40" text-anchor="middle" font-size="13" font-weight="800" fill="#fff" font-family="Outfit, sans-serif">A</text></svg>`;
+  return `<svg class="toldo ${cls}" viewBox="0 0 204 52" aria-hidden="true">${panels}
+    <rect x="0" y="0" width="204" height="11" rx="1.5" fill="var(--brand)"/>
+    <text x="183.6" y="36" text-anchor="middle" font-size="12.5" font-weight="600" fill="#fff" font-family="Jost, sans-serif">A</text></svg>`;
 }
-export function logoHTML({ size = 'md', sub = 'KIOSCO' } = {}) {
-  return `<div class="logo logo-${size}">${toldoSVG()}<span class="logo-sub">${esc(sub)}</span><span class="logo-word">fassa<i>.</i></span></div>`;
+export function logoHTML({ size = 'md' } = {}) {
+  return `<div class="logo logo-${size}" aria-label="Fassa Kiosco">${toldoSVG()}
+    <span class="logo-word">FASSA</span><span class="logo-sub"><i></i>KIOSCO<i></i></span></div>`;
+}
+
+// ---------- Íconos de línea ----------
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  ventas: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v4M18 10v4"/>',
+  cierre: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  stock: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  pedidos: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.2h11.6L22 7H6"/>',
+  venc: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  informes: '<path d="M3 3v18h18"/><path d="M7.5 14v3M11.5 9v8M15.5 5v12M19.5 11v6"/>',
+  ajustes: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  carga: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  logout: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/>',
+  edit: '<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14 7 3 3"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  wand: '<path d="m15 4 5 5L9 20H4v-5z"/><path d="M19 2v3M17.5 3.5h3"/>',
+};
+export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+// Convierte las marcas <i data-ic="nombre"></i> en íconos SVG, en cualquier parte de la página.
+function hidratarIconos(root = document) {
+  root.querySelectorAll?.('i[data-ic]').forEach((i) => { i.outerHTML = icon(i.dataset.ic); });
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) {
+      if (n.matches?.('i[data-ic]')) n.outerHTML = icon(n.dataset.ic); else hidratarIconos(n);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
 }

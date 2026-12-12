@@ -3,7 +3,7 @@ import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtDate } f
 import { productPicker } from '../components.js';
 import { abrirIngreso } from './stock.js';
 
-const ESTADOS = { borrador: '📝 Armando', enviado: '📤 Enviado', recibido: '✅ Recibido' };
+const ESTADOS = { borrador: 'Armando', enviado: 'Enviado', recibido: 'Recibido' };
 const st = { estado: 'activos' };
 
 export function render(el, ctx) {
@@ -18,8 +18,8 @@ export function render(el, ctx) {
 
   el.innerHTML = `
   <section class="card">
-    <div class="card-head"><h3>💡 Sugerencia de pedido <span class="badge warn">${bajos.length} productos con stock bajo</span></h3>
-      <button class="btn" id="nuevo">＋ Pedido vacío</button></div>
+    <div class="card-head"><h3>Sugerencia de pedido <span class="badge warn">${bajos.length} productos con stock bajo</span></h3>
+      <button class="btn" id="nuevo"><i data-ic="plus"></i>Pedido vacío</button></div>
     <p class="muted small-text">Productos que están en su stock mínimo o por debajo, agrupados por proveedor. La cantidad sugerida completa hasta el "stock ideal" (o el doble del mínimo).</p>
     ${bajos.length ? [...grupos.entries()].map(([prov, ps]) => `
       <div class="sug-group">
@@ -31,7 +31,7 @@ export function render(el, ctx) {
           <td class="r"><span class="badge ${+p.stock <= 0 ? 'danger' : 'warn'}">${num(p.stock)}</span></td><td class="r">${num(p.stock_minimo)}</td>
           <td class="r"><input type="number" class="qty" min="0" step="any" data-q="${p.id}" value="${cantidadSugerida(p)}"></td></tr>`).join('')}
         </tbody></table></div>
-      </div>`).join('') : '<p class="muted">No hay productos con stock bajo 👌</p>'}
+      </div>`).join('') : '<p class="muted">No hay productos con stock bajo </p>'}
   </section>
 
   <section class="card">
@@ -43,10 +43,10 @@ export function render(el, ctx) {
         <div><b>${esc(provNombre(p.proveedor_id))}</b> <span class="badge ${p.estado === 'recibido' ? 'ok' : p.estado === 'enviado' ? 'info-b' : ''}">${ESTADOS[p.estado] || p.estado}</span><br>
         <small class="muted">${fmtDate(p.fecha)} · ${(p.items || []).length} productos · aprox. ${money(total)}${p.recibido_fecha ? ' · recibido ' + fmtDate(p.recibido_fecha) : ''}</small></div>
         <div class="nowrap">
-          ${p.estado !== 'recibido' ? `<button class="btn small" data-wa="${p.id}">📲 WhatsApp</button>
-          <button class="btn small" data-ed="${p.id}">✏️ Editar</button>
-          <button class="btn small primary" data-rec="${p.id}">📥 Recibir</button>` : `<button class="btn small" data-ed="${p.id}">Ver</button>`}
-          <button class="icon-btn" data-del="${p.id}" title="Borrar">🗑</button>
+          ${p.estado !== 'recibido' ? `<button class="btn small" data-wa="${p.id}"><i data-ic="send"></i>WhatsApp</button>
+          <button class="btn small" data-ed="${p.id}"><i data-ic="edit"></i> Editar</button>
+          <button class="btn small primary" data-rec="${p.id}"><i data-ic="inbox"></i>Recibir</button>` : `<button class="btn small" data-ed="${p.id}">Ver</button>`}
+          <button class="icon-btn" data-del="${p.id}" title="Borrar"><i data-ic="trash"></i></button>
         </div></div>`;
     }).join('')}</div>` : '<p class="muted">No hay pedidos.</p>'}
   </section>`;
@@ -106,13 +106,13 @@ function editarPedido(ped, ctx) {
     body: `<div class="form-grid">
       <label>Proveedor<select id="prov" ${soloVer ? 'disabled' : ''}><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === ped.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
       <label>Estado<select id="estado" ${soloVer ? 'disabled' : ''}>${Object.entries(ESTADOS).filter(([k]) => soloVer || k !== 'recibido').map(([k, t]) => `<option value="${k}" ${k === ped.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      ${soloVer ? '' : '<div class="span2"><input id="buscar" placeholder="🔎 Agregar producto…"></div>'}
+      ${soloVer ? '' : '<div class="span2"><input id="buscar" placeholder="Agregar producto…"></div>'}
     </div>
     <div id="items"></div>
     <label>Notas para el proveedor<textarea id="notas" rows="2" ${soloVer ? 'disabled' : ''}>${esc(ped.notas || '')}</textarea></label>
     <details><summary class="muted">Vista previa del mensaje</summary><pre id="preview" class="preview"></pre></details>`,
     footer: soloVer ? '<button class="btn" data-close>Cerrar</button>'
-      : '<button class="btn ghost" id="copiar">📋 Copiar texto</button><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>',
+      : '<button class="btn ghost" id="copiar"><i data-ic="copy"></i>Copiar texto</button><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>',
     onMount(el, close) {
       const current = () => ({ ...ped, proveedor_id: el.querySelector('#prov').value || null, estado: el.querySelector('#estado').value, notas: el.querySelector('#notas').value, items });
       const draw = () => {
@@ -120,7 +120,7 @@ function editarPedido(ped, ctx) {
         el.querySelector('#items').innerHTML = items.length ? `<table class="table compact"><thead><tr><th>Producto</th><th class="r">Stock</th><th>Cantidad</th><th class="r">Costo aprox.</th><th></th></tr></thead><tbody>
           ${items.map((i, n) => `<tr><td>${esc(byId('productos', i.producto_id)?.nombre || i.nombre)}</td><td class="r">${num(byId('productos', i.producto_id)?.stock)}</td>
           <td><input type="number" class="qty" min="0" step="any" data-n="${n}" value="${i.cantidad}" ${soloVer ? 'disabled' : ''}></td>
-          <td class="r">${money(i.cantidad * (i.costo || 0))}</td><td>${soloVer ? '' : `<button class="icon-btn" data-rm="${n}">✕</button>`}</td></tr>`).join('')}
+          <td class="r">${money(i.cantidad * (i.costo || 0))}</td><td>${soloVer ? '' : `<button class="icon-btn" data-rm="${n}"><i data-ic="close"></i></button>`}</td></tr>`).join('')}
           </tbody><tfoot><tr><th colspan="3">Total aproximado</th><th class="r">${money(total)}</th><th></th></tr></tfoot></table>` : '<p class="muted">Sin productos todavía.</p>';
         el.querySelectorAll('[data-n]').forEach((i) => (i.onchange = () => { items[+i.dataset.n].cantidad = toNum(i.value); draw(); }));
         el.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { items.splice(+b.dataset.rm, 1); draw(); }));

@@ -8,7 +8,17 @@ export const DEFAULT_AJUSTES = {
   redondeo: 10,          // los precios de venta se redondean hacia arriba a este múltiplo
   margen_defecto: 40,    // % de ganancia sugerido para productos nuevos
   dias_alerta_venc: 15,  // avisar vencimientos con esta anticipación
+  vendedores: ['Fabri', 'Eze'],
 };
+
+// Vendedor activo: se recuerda en cada dispositivo.
+const VKEY = 'kiosco_vendedor';
+export function getVendedor() {
+  let v = '';
+  try { v = localStorage.getItem(VKEY) || ''; } catch { /* sin storage */ }
+  return store.ajustes.vendedores?.includes(v) ? v : '';
+}
+export function setVendedor(v) { try { localStorage.setItem(VKEY, v); } catch { /* sin storage */ } }
 
 export const TIPOS_EGRESO = ['Pago a proveedor', 'Gastos del local (luz, alquiler, etc.)', 'Sueldos / ayudante', 'Retiro del dueño', 'Otros'];
 

@@ -1,5 +1,5 @@
 import { all, store, byId, insert, upsert, remove, moverStock, anularMovimientos, categoriasOrden, productosActivos,
-  catNombre, provNombre, esEfectivo, TIPOS_EGRESO } from '../store.js';
+  catNombre, provNombre, esEfectivo, TIPOS_EGRESO, getVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtLargo, round2, uid } from '../ui.js';
 
 const st = { fecha: hoy(), modo: 'vendidos', cat: 'todas', q: '', pend: {}, billetes: {} };
@@ -32,12 +32,12 @@ export function render(el, ctx) {
   <div class="toolbar">
     <label class="inline">Fecha del cierre <input type="date" id="fecha" value="${f}" max="${hoy()}"></label>
     <span class="muted">${fmtLargo(f)}</span>
-    ${cierre ? '<span class="badge ok">✓ Caja cerrada</span>' : '<span class="badge warn">Caja abierta</span>'}
+    ${cierre ? `<span class="badge ok">✓ Caja cerrada${cierre.vendedor ? ' por ' + esc(cierre.vendedor) : ''}</span>` : '<span class="badge warn">Caja abierta</span>'}
   </div>
 
   <section class="card step">
     <div class="card-head"><h3><span class="step-n">1</span> Ventas del día</h3>
-      <button class="btn" id="cargar-totales">＋ Cargar totales por categoría</button></div>
+      <button class="btn" id="cargar-totales"><i data-ic="plus"></i>Cargar totales por categoría</button></div>
     <p class="muted small-text">Si no fuiste cargando las ventas durante el día, cargá acá el total de cada rubro (lo que marca la caja, el posnet, Mercado Pago, etc.).</p>
     <div class="table-wrap"><table class="table compact">
       <thead><tr><th>Categoría</th>${medios.map((m) => `<th class="r">${esc(m)}</th>`).join('')}<th class="r">Total</th></tr></thead>
@@ -60,7 +60,7 @@ export function render(el, ctx) {
       : 'Contá lo que queda en el estante/heladera y escribilo: el sistema calcula lo vendido (stock anterior − contado). Ideal para cigarrillos y bebidas.'}</p>
     ${movsVenta.length ? `<p class="info">Ya se descontaron ${movsVenta.length} producto(s) para este día (${money(movsVenta.reduce((a, m) => a - m.cantidad * m.precio_unit, 0))} a precio de venta). <button class="link" id="ver-desc">Ver / deshacer</button></p>` : ''}
     <div class="toolbar tight">
-      <input id="q" placeholder="🔎 Filtrar productos" value="${esc(st.q)}">
+      <input id="q" placeholder="Filtrar productos" value="${esc(st.q)}">
       <div class="chips scroll">
         <button class="chip-btn ${st.cat === 'todas' ? 'on' : ''}" data-cat="todas">Todas</button>
         ${cats.map((c) => `<button class="chip-btn ${st.cat === c.id ? 'on' : ''}" data-cat="${c.id}">${esc(c.nombre)}</button>`).join('')}
@@ -100,8 +100,8 @@ export function render(el, ctx) {
     </form>
     ${egresos.length ? `<table class="table compact"><tbody>${egresos.map((e) => `<tr>
       <td>${esc(e.tipo)}${e.proveedor_id ? ` · ${esc(provNombre(e.proveedor_id))}` : ''}${e.descripcion ? `<br><small class="muted">${esc(e.descripcion)}</small>` : ''}</td>
-      <td><small>${esc(e.medio_pago)}</small></td><td class="r"><b>${money(e.monto)}</b></td>
-      <td><button class="icon-btn" data-del-eg="${e.id}">🗑</button></td></tr>`).join('')}</tbody>
+      <td><small>${esc(e.medio_pago)}${e.vendedor ? `<br><span class="muted">${esc(e.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(e.monto)}</b></td>
+      <td><button class="icon-btn" data-del-eg="${e.id}"><i data-ic="trash"></i></button></td></tr>`).join('')}</tbody>
       <tfoot><tr><th>Total</th><th></th><th class="r">${money(sum(egresos))}</th><th></th></tr></tfoot></table>`
       : '<p class="muted">Sin gastos registrados.</p>'}
   </section>
@@ -117,7 +117,7 @@ export function render(el, ctx) {
       </div>
       <label>Efectivo contado <small class="muted">(lo que queda en la caja, después de retiros)</small>
         <div class="input-btn"><input name="contado" type="number" step="any" class="input-big" value="${cierre?.efectivo_contado ?? ''}" required>
-        <button type="button" class="btn" id="contar">💵 Contar billetes</button></div></label>
+        <button type="button" class="btn" id="contar"><i data-ic="ventas"></i>Contar billetes</button></div></label>
       <div class="diff" id="diff"></div>
       <label>Notas del día<textarea name="notas" rows="2" placeholder="Ej: faltó cambio, vino el proveedor de bebidas…">${esc(cierre?.notas || '')}</textarea></label>
       <button class="btn primary big">${cierre ? 'Actualizar cierre' : 'Cerrar la caja'}</button>
@@ -147,7 +147,7 @@ export function render(el, ctx) {
     const d = Object.fromEntries(new FormData(e.target));
     if (toNum(d.monto) <= 0) return toast('Ingresá un monto', 'err');
     busy(e.target.querySelector('button'), async () => {
-      await insert('egresos', { fecha: f, tipo: d.tipo, proveedor_id: d.proveedor_id || null, descripcion: d.descripcion, medio_pago: d.medio_pago, monto: toNum(d.monto) });
+      await insert('egresos', { fecha: f, tipo: d.tipo, proveedor_id: d.proveedor_id || null, descripcion: d.descripcion, medio_pago: d.medio_pago, monto: toNum(d.monto), vendedor: getVendedor() || null });
       toast('Gasto registrado'); ctx.refresh();
     });
   };
@@ -164,7 +164,7 @@ export function render(el, ctx) {
     if (fc.contado.value === '') { d.innerHTML = ''; return esp; }
     const diff = round2(toNum(fc.contado.value) - esp);
     d.className = 'diff ' + (Math.abs(diff) < 1 ? 'ok' : diff < 0 ? 'bad' : 'warn');
-    d.innerHTML = Math.abs(diff) < 1 ? '✅ La caja cierra perfecto' : diff < 0 ? `⚠️ Faltan ${money(-diff)}` : `Sobran ${money(diff)}`;
+    d.innerHTML = Math.abs(diff) < 1 ? 'La caja cierra perfecto' : diff < 0 ? `Faltan ${money(-diff)}` : `Sobran ${money(diff)}`;
     return esp;
   };
   fc.inicial.oninput = recalc; fc.contado.oninput = recalc; recalc();
@@ -176,7 +176,7 @@ export function render(el, ctx) {
       const row = {
         id: cierre?.id || uid(), created_at: cierre?.created_at || new Date().toISOString(), fecha: f,
         efectivo_inicial: toNum(fc.inicial.value), efectivo_esperado: round2(esp), efectivo_contado: toNum(fc.contado.value),
-        diferencia: round2(toNum(fc.contado.value) - esp), total_ventas: round2(sum(ventas)), notas: fc.notas.value.trim(),
+        diferencia: round2(toNum(fc.contado.value) - esp), total_ventas: round2(sum(ventas)), notas: fc.notas.value.trim(), vendedor: getVendedor() || cierre?.vendedor || null,
       };
       await upsert('cierres', [row]);
       toast(cierre ? 'Cierre actualizado' : 'Caja cerrada ✓'); ctx.refresh();
@@ -248,7 +248,7 @@ function modalTotales(ctx) {
       el.oninput = () => { el.querySelector('#tt').textContent = money(inputs.reduce((a, i) => a + toNum(i.value), 0)); };
       el.querySelector('[data-save]').onclick = (e) => busy(e.currentTarget, async () => {
         const rows = inputs.filter((i) => toNum(i.value) > 0).map((i) => ({
-          fecha: st.fecha, categoria_id: i.dataset.c, medio_pago: medios[+i.dataset.m], monto: toNum(i.value), nota: 'Carga de cierre',
+          fecha: st.fecha, categoria_id: i.dataset.c, medio_pago: medios[+i.dataset.m], monto: toNum(i.value), nota: 'Carga de cierre', vendedor: getVendedor() || null,
         }));
         if (!rows.length) return toast('No cargaste ningún importe', 'err');
         await insert('ventas', rows);

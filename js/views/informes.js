@@ -82,6 +82,9 @@ export function render(el, ctx) {
   const cats = categoriasOrden().map((c) => ({ label: c.nombre, color: c.color, value: sum(ventas.filter((v) => v.categoria_id === c.id)) }));
   const sinCat = sum(ventas.filter((v) => !byId('categorias', v.categoria_id)));
   if (sinCat) cats.push({ label: 'Sin categoría', value: sinCat });
+  const vendMap = new Map(); ventas.forEach((v) => { const k = v.vendedor || 'Sin asignar'; vendMap.set(k, (vendMap.get(k) || 0) + +v.monto); });
+  const vendRows = [...vendMap.entries()].sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ label: k, value: v }));
+  const diasVend = new Map(); ventas.forEach((v) => { const k = v.vendedor || 'Sin asignar'; if (!diasVend.has(k)) diasVend.set(k, new Set()); diasVend.get(k).add(v.fecha); });
   const medios = store.ajustes.medios.map((m) => ({ label: m, value: sum(ventas.filter((v) => v.medio_pago === m)) }));
   const egTipos = new Map(); egresos.forEach((e) => egTipos.set(e.tipo, (egTipos.get(e.tipo) || 0) + +e.monto));
   const cierres = all('cierres').filter(inR);
@@ -105,7 +108,7 @@ export function render(el, ctx) {
   </div>
 
   <section class="card">
-    <div class="card-head"><h3>Ventas ${nDias <= 62 ? 'por día' : 'por mes'}</h3><button class="btn small ghost" id="csv-ventas">⬇ CSV</button></div>
+    <div class="card-head"><h3>Ventas ${nDias <= 62 ? 'por día' : 'por mes'}</h3><button class="btn small ghost" id="csv-ventas"><i data-ic="download"></i>CSV</button></div>
     ${barChart(serie)}
   </section>
 
@@ -113,6 +116,11 @@ export function render(el, ctx) {
     <section class="card"><h3>Por categoría</h3>${hBars(cats.filter((c) => c.value))}</section>
     <section class="card"><h3>Por forma de pago</h3>${hBars(medios.filter((m) => m.value))}</section>
   </div>
+  <section class="card"><h3>Por vendedor</h3>
+    <p class="muted small-text">Ventas registradas por cada persona que atendió en el período.</p>
+    ${hBars(vendRows)}
+    ${vendRows.length ? `<div class="vend-stats">${vendRows.map((r) => `<div><b>${esc(r.label)}</b><span>${diasVend.get(r.label)?.size || 0} días · promedio ${money(r.value / (diasVend.get(r.label)?.size || 1))} por día</span></div>`).join('')}</div>` : ''}
+  </section>
   <div class="grid-2">
     <section class="card"><h3>Promedio por día de la semana</h3><p class="muted small-text">Sirve para saber qué días reforzar stock o personal.</p>${hBars(dows)}</section>
     <section class="card"><h3>${semanas.size > 1 ? 'Por semana' : 'Gastos por tipo'}</h3>
@@ -123,9 +131,9 @@ export function render(el, ctx) {
   </div>
 
   <section class="card">
-    <div class="card-head"><h3>🏆 Productos más vendidos</h3>
+    <div class="card-head"><h3>Productos más vendidos</h3>
       <div class="row-end"><div class="seg">${[['importe', 'Por $'], ['unidades', 'Por unidades'], ['ganancia', 'Por ganancia']].map(([k, t]) => `<button data-o="${k}" class="${st.orden === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <button class="btn small ghost" id="csv-prod">⬇ CSV</button></div></div>
+      <button class="btn small ghost" id="csv-prod"><i data-ic="download"></i>CSV</button></div></div>
     <p class="muted small-text">Calculado con lo descontado del stock (cierres y ventas por producto). Total ${money(impProd)} · ${num(prodRows.reduce((a, r) => a + r.u, 0))} unidades.</p>
     ${prodRows.length ? `<div class="table-wrap"><table class="table compact">
       <thead><tr><th>#</th><th>Producto</th><th>Categoría</th><th class="r">Unidades</th><th class="r">Vendido</th><th class="r">% de ventas</th><th class="r">Ganancia</th><th class="r">Margen</th></tr></thead><tbody>
@@ -137,7 +145,7 @@ export function render(el, ctx) {
   </section>
 
   <section class="card">
-    <h3>🐢 Productos sin ventas en el período <span class="badge">${sinVenta.length}</span></h3>
+    <h3>Productos sin ventas en el período <span class="badge">${sinVenta.length}</span></h3>
     <p class="muted small-text">Tienen stock pero no se descontó ninguna unidad. Plata parada: evaluá promo o no reponer.</p>
     ${sinVenta.length ? `<div class="tags">${sinVenta.slice(0, 60).map((p) => `<span class="tag">${esc(p.nombre)} <small>(${num(p.stock)} · ${money(p.stock * p.costo)})</small></span>`).join('')}</div>` : '<p class="muted">Todos los productos con stock tuvieron movimiento.</p>'}
   </section>`;
@@ -147,9 +155,9 @@ export function render(el, ctx) {
   el.querySelector('#desde')?.addEventListener('change', (e) => { st.desde = e.target.value; ctx.refresh(); });
   el.querySelector('#hasta')?.addEventListener('change', (e) => { st.hasta = e.target.value; ctx.refresh(); });
   el.querySelector('#csv-ventas').onclick = () => downloadCSV(`ventas-${desde}-a-${hasta}.csv`, [
-    ['Fecha', 'Categoría', 'Forma de pago', 'Importe', 'Producto', 'Cantidad', 'Nota'],
+    ['Fecha', 'Categoría', 'Forma de pago', 'Importe', 'Producto', 'Cantidad', 'Vendedor', 'Nota'],
     ...ventas.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((v) => [fmtDate(v.fecha), catNombre(v.categoria_id), v.medio_pago, v.monto,
-      byId('productos', v.producto_id)?.nombre || '', v.cantidad || '', v.nota || '']),
+      byId('productos', v.producto_id)?.nombre || '', v.cantidad || '', v.vendedor || '', v.nota || '']),
   ]);
   el.querySelector('#csv-prod').onclick = () => downloadCSV(`productos-${desde}-a-${hasta}.csv`, [
     ['Producto', 'Categoría', 'Unidades', 'Vendido', '% de ventas', 'Costo', 'Ganancia'],

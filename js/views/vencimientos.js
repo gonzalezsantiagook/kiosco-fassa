@@ -20,7 +20,7 @@ export function render(el, ctx) {
   <section class="card">
     <div class="card-head">
       <div class="seg">${[[7, '7 días'], [15, '15 días'], [30, '30 días'], [0, 'Todos']].map(([k, t]) => `<button data-v="${k}" class="${st.ventana === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <button class="btn primary" id="nuevo">＋ Registrar vencimiento</button></div>
+      <button class="btn primary" id="nuevo"><i data-ic="plus"></i>Registrar vencimiento</button></div>
     <p class="muted small-text">Los vencimientos se cargan al hacer un ingreso de mercadería (columna "Vencimiento") o desde acá. Tip: lo que vence en menos de una semana conviene ponerlo adelante o en promo.</p>
     ${lotes.length ? `<div class="table-wrap"><table class="table">
       <thead><tr><th>Producto</th><th class="r">Cantidad</th><th>Vence</th><th></th><th></th></tr></thead><tbody>
@@ -29,9 +29,9 @@ export function render(el, ctx) {
         return `<tr><td><b>${esc(p?.nombre || '—')}</b><br><small class="muted">${esc(catNombre(p?.categoria_id))} · stock total ${num(p?.stock)}</small></td>
         <td class="r">${num(l.cantidad)}</td><td>${fmtDate(l.vencimiento)}</td>
         <td><span class="badge ${d < 0 ? 'danger' : d <= 7 ? 'warn' : ''}">${d < 0 ? `Vencido hace ${-d} d` : d === 0 ? 'Vence hoy' : `${d} días`}</span></td>
-        <td class="r nowrap"><button class="btn small" data-ok="${l.id}" title="Ya se vendió todo">✔ Vendido</button>
-          <button class="btn small danger" data-ret="${l.id}" title="Sacar del stock como merma">🗑 Retirar</button></td></tr>`;
-      }).join('')}</tbody></table></div>` : '<p class="muted">No hay vencimientos en este período 👌</p>'}
+        <td class="r nowrap"><button class="btn small" data-ok="${l.id}" title="Ya se vendió todo"><i data-ic="check"></i>Vendido</button>
+          <button class="btn small danger" data-ret="${l.id}" title="Sacar del stock como merma"><i data-ic="trash"></i>Retirar</button></td></tr>`;
+      }).join('')}</tbody></table></div>` : '<p class="muted">No hay vencimientos en este período </p>'}
   </section>`;
 
   el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { st.ventana = +b.dataset.v; ctx.refresh(); }));
@@ -61,7 +61,7 @@ function nuevoLote(ctx) {
   let prod = null;
   modal({
     title: 'Registrar vencimiento',
-    body: `<div class="stack"><label>Producto<div><input id="buscar" placeholder="🔎 Buscar producto…" autofocus></div></label>
+    body: `<div class="stack"><label>Producto<div><input id="buscar" placeholder="Buscar producto…" autofocus></div></label>
       <p id="sel" class="info" hidden></p>
       <label>Cantidad<input id="cant" type="number" step="any" min="0" value="1"></label>
       <label>Fecha de vencimiento<input id="venc" type="date" value="${addDays(hoy(), 30)}"></label></div>`,
