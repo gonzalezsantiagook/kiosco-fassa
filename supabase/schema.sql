@@ -152,6 +152,10 @@ grant select, insert, update, delete on
   ajustes, categorias, proveedores, productos, movimientos, ventas, egresos, cierres, pedidos, lotes
   to authenticated;
 
+-- La copia de seguridad automática (repo kiosco-fassa-backups) lee con la clave secreta.
+grant usage on schema public to service_role;
+grant select on all tables in schema public to service_role;
+
 do $$
 declare t text;
 begin
