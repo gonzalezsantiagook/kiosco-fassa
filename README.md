@@ -33,10 +33,10 @@ Se usan dos servicios gratuitos: **Supabase** (base de datos y usuarios) y **Net
 
 ### 1. Base de datos (Supabase)
 1. Crear una cuenta en supabase.com y un proyecto nuevo (región São Paulo).
-2. **SQL Editor** → *New query* → pegar todo `supabase/schema.sql`. Antes de ejecutarlo, en la última línea poner el email del usuario (por ejemplo `kiosco@kiosco.app`). Ejecutar con **Run**.
+2. **SQL Editor** → *New query* → pegar todo `supabase/schema.sql`. Antes de ejecutarlo, en la última línea poner el email del usuario (por ejemplo `fassa@kiosco.app`). Ejecutar con **Run**.
 3. **Authentication → Sign In / Providers → Email**: desactivar *Allow new users to sign up*. Así nadie más puede crearse una cuenta.
-4. **Authentication → Users → Add user → Create new user**: email `kiosco@kiosco.app`, una contraseña fuerte y tildar *Auto Confirm User*.
-   Para entrar se escribe solo `kiosco` (el dominio se agrega automáticamente).
+4. **Authentication → Users → Add user → Create new user**: email `fassa@kiosco.app`, una contraseña fuerte y tildar *Auto Confirm User*.
+   Para entrar se escribe solo `fassa` (el dominio se agrega automáticamente).
 5. **Project Settings → API**: copiar *Project URL* y la clave *anon / publishable* en `js/config.js`.
 
 > La clave *anon* puede estar en la página: los datos están protegidos por las reglas de seguridad (RLS). Solo pueden leer y escribir los emails que figuran en la tabla `usuarios_permitidos`.

@@ -164,7 +164,7 @@ begin
 end $$;
 
 -- 👇 CAMBIÁ ESTOS EMAILS por los usuarios que creaste en Authentication → Users
--- (si el usuario entra como "kiosco", su email es kiosco@kiosco.app)
+-- (el usuario "fassa" tiene el email fassa@kiosco.app)
 insert into usuarios_permitidos (email) values
-  ('kiosco@kiosco.app')
+  ('fassa@kiosco.app')
 on conflict do nothing;
