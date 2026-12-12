@@ -1,5 +1,5 @@
 import { db, isDemo } from './db.js';
-import { loadAll, seedIfEmpty, store, getVendedor, setVendedor } from './store.js';
+import { loadAll, seedIfEmpty, store, vendedorActual, setVendedor } from './store.js';
 import { esc, toast, hoy, fmtLargo, logoHTML, icon, modal } from './ui.js';
 import * as inicio from './views/inicio.js';
 import * as ventas from './views/ventas.js';
@@ -46,25 +46,20 @@ function renderLogin(error = '') {
   };
 }
 
-const vendedorLabel = () => getVendedor() || 'Elegir vendedor';
-
-export function elegirVendedor(onDone) {
+// El primero que abre el sistema en el día elige quién atiende; queda como predeterminado.
+function preguntarQuienAtiende() {
   const vs = store.ajustes.vendedores || [];
+  if (!vs.length || vendedorActual()) return;
   modal({
     title: '¿Quién está atendiendo?',
-    body: `<p class="muted">Las ventas, gastos y cierres se registran a nombre de esta persona en este dispositivo.</p>
-      <div class="vend-grid">${vs.map((v) => `<button class="vend-btn ${v === getVendedor() ? 'on' : ''}" data-v="${esc(v)}">${icon('user')}<span>${esc(v)}</span></button>`).join('')}</div>
-      ${vs.length ? '' : '<p class="muted">No hay vendedores cargados. Agregalos en Ajustes.</p>'}`,
+    body: `<p class="muted">Queda marcado en cada venta. Cuando cambie el turno, se cambia desde la misma venta.</p>
+      <div class="vend-grid">${vs.map((v) => `<button class="vend-btn" data-v="${esc(v)}">${icon('user')}<span>${esc(v)}</span></button>`).join('')}</div>`,
     onMount(el, close) {
       el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => {
-        setVendedor(b.dataset.v); close(); updateVendedorChip(); toast(`Atendiendo: ${b.dataset.v}`); onDone?.();
+        setVendedor(b.dataset.v); close(); toast(`Atiende: ${b.dataset.v}`); renderRoute();
       }));
     },
   });
-}
-function updateVendedorChip() {
-  document.querySelectorAll('.vend-chip span').forEach((s) => { s.textContent = vendedorLabel(); });
-  document.querySelectorAll('.vend-chip').forEach((c) => c.classList.toggle('empty', !getVendedor()));
 }
 
 function renderShell() {
@@ -84,7 +79,6 @@ function renderShell() {
       <header class="topbar">
         <div class="top-logo">${logoHTML({ size: 'xs' })}</div>
         <div class="top-title"><h1 id="page-title"></h1><span class="today">${fmtLargo(hoy())}</span></div>
-        <button class="vend-chip" data-vend>${icon('user')}<span></span></button>
       </header>
       <div id="view" class="view"></div>
     </main>
@@ -93,8 +87,6 @@ function renderShell() {
       <button data-more>${icon('more')}<span>Más</span></button>
     </nav>
   </div>`;
-  updateVendedorChip();
-  app.querySelectorAll('[data-vend]').forEach((b) => (b.onclick = () => elegirVendedor(() => renderRoute())));
   app.querySelectorAll('[data-reload]').forEach((b) => (b.onclick = async () => { await reload(); toast('Datos actualizados'); }));
   app.querySelectorAll('[data-logout]').forEach((b) => (b.onclick = logout));
   app.querySelector('[data-more]').onclick = () => {
@@ -148,7 +140,7 @@ async function start() {
   }
   renderShell();
   renderRoute();
-  if (!getVendedor() && (store.ajustes.vendedores || []).length) elegirVendedor();
+  preguntarQuienAtiende();
 }
 
 window.addEventListener('hashchange', () => renderRoute());

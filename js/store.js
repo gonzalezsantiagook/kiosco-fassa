@@ -14,11 +14,26 @@ export const DEFAULT_AJUSTES = {
 // Vendedor activo: se recuerda en cada dispositivo.
 const VKEY = 'kiosco_vendedor';
 export function getVendedor() {
+  // Solo vale si se eligió hoy: cada día arranca preguntando quién atiende.
   let v = '';
-  try { v = localStorage.getItem(VKEY) || ''; } catch { /* sin storage */ }
+  try {
+    if (localStorage.getItem(VKEY + '_fecha') === new Date().toLocaleDateString('sv-SE')) v = localStorage.getItem(VKEY) || '';
+  } catch { /* sin storage */ }
   return store.ajustes.vendedores?.includes(v) ? v : '';
 }
-export function setVendedor(v) { try { localStorage.setItem(VKEY, v); } catch { /* sin storage */ } }
+export function setVendedor(v) {
+  try { localStorage.setItem(VKEY, v); localStorage.setItem(VKEY + '_fecha', new Date().toLocaleDateString('sv-SE')); } catch { /* sin storage */ }
+}
+
+// Vendedor predeterminado: el de la última venta cargada hoy (en cualquier dispositivo).
+// Si todavía no hay ventas hoy, el último usado en este dispositivo.
+export function vendedorActual(fecha) {
+  const vs = store.ajustes.vendedores || [];
+  const hoyStr = fecha || new Date().toLocaleDateString('sv-SE');
+  const ult = (store.data.ventas || []).filter((v) => v.fecha === hoyStr && v.vendedor && vs.includes(v.vendedor))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return ult?.vendedor || getVendedor() || '';
+}
 
 export const TIPOS_EGRESO = ['Pago a proveedor', 'Gastos del local (luz, alquiler, etc.)', 'Sueldos / ayudante', 'Retiro del dueño', 'Otros'];
 

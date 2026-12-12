@@ -1,5 +1,5 @@
 import { all, store, byId, insert, upsert, remove, moverStock, anularMovimientos, categoriasOrden, productosActivos,
-  catNombre, provNombre, esEfectivo, TIPOS_EGRESO, getVendedor } from '../store.js';
+  catNombre, provNombre, esEfectivo, TIPOS_EGRESO, vendedorActual } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtLargo, round2, uid } from '../ui.js';
 
 const st = { fecha: hoy(), modo: 'vendidos', cat: 'todas', q: '', pend: {}, billetes: {} };
@@ -95,6 +95,7 @@ export function render(el, ctx) {
       <select name="proveedor_id"><option value="">— Proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select>
       <input name="descripcion" placeholder="Detalle">
       <select name="medio_pago">${medios.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
+      ${(store.ajustes.vendedores || []).length ? `<select name="vendedor" aria-label="Quién">${(store.ajustes.vendedores || []).map((v) => `<option ${v === vendedorActual(f) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
       <input name="monto" type="number" step="any" min="0" placeholder="$ Monto" required>
       <button class="btn">Agregar</button>
     </form>
@@ -147,7 +148,7 @@ export function render(el, ctx) {
     const d = Object.fromEntries(new FormData(e.target));
     if (toNum(d.monto) <= 0) return toast('Ingresá un monto', 'err');
     busy(e.target.querySelector('button'), async () => {
-      await insert('egresos', { fecha: f, tipo: d.tipo, proveedor_id: d.proveedor_id || null, descripcion: d.descripcion, medio_pago: d.medio_pago, monto: toNum(d.monto), vendedor: getVendedor() || null });
+      await insert('egresos', { fecha: f, tipo: d.tipo, proveedor_id: d.proveedor_id || null, descripcion: d.descripcion, medio_pago: d.medio_pago, monto: toNum(d.monto), vendedor: d.vendedor || null });
       toast('Gasto registrado'); ctx.refresh();
     });
   };
@@ -176,7 +177,7 @@ export function render(el, ctx) {
       const row = {
         id: cierre?.id || uid(), created_at: cierre?.created_at || new Date().toISOString(), fecha: f,
         efectivo_inicial: toNum(fc.inicial.value), efectivo_esperado: round2(esp), efectivo_contado: toNum(fc.contado.value),
-        diferencia: round2(toNum(fc.contado.value) - esp), total_ventas: round2(sum(ventas)), notas: fc.notas.value.trim(), vendedor: getVendedor() || cierre?.vendedor || null,
+        diferencia: round2(toNum(fc.contado.value) - esp), total_ventas: round2(sum(ventas)), notas: fc.notas.value.trim(), vendedor: vendedorActual(f) || cierre?.vendedor || null,
       };
       await upsert('cierres', [row]);
       toast(cierre ? 'Cierre actualizado' : 'Caja cerrada ✓'); ctx.refresh();
@@ -248,7 +249,7 @@ function modalTotales(ctx) {
       el.oninput = () => { el.querySelector('#tt').textContent = money(inputs.reduce((a, i) => a + toNum(i.value), 0)); };
       el.querySelector('[data-save]').onclick = (e) => busy(e.currentTarget, async () => {
         const rows = inputs.filter((i) => toNum(i.value) > 0).map((i) => ({
-          fecha: st.fecha, categoria_id: i.dataset.c, medio_pago: medios[+i.dataset.m], monto: toNum(i.value), nota: 'Carga de cierre', vendedor: getVendedor() || null,
+          fecha: st.fecha, categoria_id: i.dataset.c, medio_pago: medios[+i.dataset.m], monto: toNum(i.value), nota: 'Carga de cierre', vendedor: vendedorActual(st.fecha) || null,
         }));
         if (!rows.length) return toast('No cargaste ningún importe', 'err');
         await insert('ventas', rows);
