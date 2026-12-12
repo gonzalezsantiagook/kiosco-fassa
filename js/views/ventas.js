@@ -1,6 +1,7 @@
 import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2 } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
+import { productoForm } from './stock.js';
 
 const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null };
 
@@ -134,14 +135,28 @@ function formProducto(medios) {
   <button class="btn primary big" id="confirmar" ${st.cart.length ? '' : 'disabled'}>Confirmar venta</button></div>`;
 }
 
+function sumarAlCarrito(p) {
+  const l = st.cart.find((x) => x.id === p.id);
+  if (l) l.cant++; else st.cart.push({ id: p.id, cant: 1, precio: +p.precio });
+}
+
+// Lo usa el lector de código de barras desde cualquier pantalla.
+export function escaneado(p, ctx) {
+  st.modo = 'producto'; st.fecha = hoy();
+  sumarAlCarrito(p);
+  toast(`${p.nombre} · ${money(p.precio)}`);
+  if (location.hash.startsWith('#/ventas')) ctx.refresh(); else ctx.go('ventas');
+}
+
+export async function codigoDesconocido(codigo, ctx) {
+  if (!(await confirmar(`El código ${codigo} no está cargado. ¿Querés crear el producto ahora?`, { ok: 'Crear producto' }))) return;
+  productoForm(null, ctx, (p) => { if (p) escaneado(p, ctx); }, { codigo });
+}
+
 function bindProducto(el, ctx) {
   const input = el.querySelector('#buscar');
   setTimeout(() => input.focus(), 0);
-  productPicker(input, (p) => {
-    const l = st.cart.find((x) => x.id === p.id);
-    if (l) l.cant++; else st.cart.push({ id: p.id, cant: 1, precio: +p.precio });
-    ctx.refresh();
-  });
+  productPicker(input, (p) => { sumarAlCarrito(p); ctx.refresh(); }, (codigo) => codigoDesconocido(codigo, ctx));
   el.querySelectorAll('[data-qty]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.qty].cant = toNum(i.value); ctx.refresh(); }));
   el.querySelectorAll('[data-precio]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.precio].precio = toNum(i.value); ctx.refresh(); }));
   el.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { st.cart.splice(+b.dataset.rm, 1); ctx.refresh(); }));

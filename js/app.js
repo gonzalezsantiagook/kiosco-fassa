@@ -10,6 +10,7 @@ import * as pedidos from './views/pedidos.js';
 import * as vencimientos from './views/vencimientos.js';
 import * as informes from './views/informes.js';
 import * as ajustes from './views/ajustes.js';
+import { pareceCodigo, productoPorCodigo } from './components.js';
 
 const ROUTES = {
   inicio: { title: 'Inicio', short: 'Inicio', icon: 'home', view: inicio },
@@ -61,6 +62,29 @@ function preguntarQuienAtiende() {
     },
   });
 }
+
+// Lector de código de barras USB: "escribe" muy rápido y termina con Enter.
+// Si se escanea fuera del buscador de productos (inicio, venta rápida, etc.),
+// el producto va directo al carrito de Vender.
+let scanBuf = '', scanLast = 0;
+document.addEventListener('keydown', (e) => {
+  const now = performance.now();
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    scanBuf = (now - scanLast < 45 ? scanBuf : '') + e.key; scanLast = now; return;
+  }
+  if (e.key !== 'Enter') return;
+  const code = scanBuf; scanBuf = '';
+  if (now - scanLast > 100 || !pareceCodigo(code) || !document.querySelector('.tabbar')) return;
+  const a = document.activeElement;
+  if (a?.dataset?.scan === 'picker' || a?.name === 'codigo') return; // ya lo maneja ese campo
+  if (document.querySelector('.modal-bg')) return;
+  const esTexto = (a?.tagName === 'INPUT' && a.type !== 'number') || a?.tagName === 'TEXTAREA' || a?.isContentEditable;
+  if (esTexto) return; // ej. buscador de Stock: el código queda escrito y filtra
+  e.preventDefault(); e.stopPropagation();
+  if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
+  const p = productoPorCodigo(code);
+  if (p) ventas.escaneado(p, ctx); else ventas.codigoDesconocido(code, ctx);
+}, true);
 
 function renderShell() {
   const navLink = (k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].title}</span></a>`;

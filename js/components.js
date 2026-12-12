@@ -8,19 +8,25 @@ export function buscarProductos(q, limit = 8) {
   q = norm(q).trim();
   if (!q) return [];
   const words = q.split(/\s+/);
+  const exacto = productosActivos().filter((p) => p.codigo && norm(p.codigo) === q);
+  if (exacto.length) return exacto.slice(0, limit); // lector de código: coincidencia exacta primero
   return productosActivos()
-    .filter((p) => (p.codigo && norm(p.codigo) === q) || words.every((w) => norm(p.nombre).includes(w) || norm(p.codigo).includes(w)))
+    .filter((p) => words.every((w) => norm(p.nombre).includes(w) || norm(p.codigo).includes(w)))
     .slice(0, limit);
 }
 
+export const pareceCodigo = (s) => /^[0-9A-Za-z-]{6,}$/.test(String(s).trim()) && /\d{5,}/.test(s);
+export const productoPorCodigo = (c) => productosActivos().find((p) => p.codigo && norm(p.codigo) === norm(c).trim());
+
 // Buscador de productos con lista desplegable. Soporta lector de código de barras
 // (el lector "escribe" el código y presiona Enter).
-export function productPicker(input, onPick) {
+export function productPicker(input, onPick, onUnknown) {
   const wrap = document.createElement('div');
   wrap.className = 'picker-list';
   input.parentNode.style.position = 'relative';
   input.after(wrap);
   input.setAttribute('autocomplete', 'off');
+  input.dataset.scan = 'picker'; // el lector global no intercepta este campo
   let results = []; let sel = 0;
 
   const draw = () => {
@@ -35,7 +41,12 @@ export function productPicker(input, onPick) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, results.length - 1); draw(); e.preventDefault(); }
     if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); }
-    if (e.key === 'Enter') { e.preventDefault(); pick(results[sel]); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = input.value.trim();
+      if (!results.length && onUnknown && pareceCodigo(v)) { input.value = ''; draw(); onUnknown(v); return; }
+      pick(results[sel]);
+    }
     if (e.key === 'Escape') { input.value = ''; results = []; draw(); }
   });
   wrap.addEventListener('mousedown', (e) => {

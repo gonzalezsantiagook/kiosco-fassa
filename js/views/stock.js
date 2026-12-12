@@ -75,10 +75,10 @@ export function render(el, ctx) {
 }
 
 // ---------------- Alta / edición de producto ----------------
-export function productoForm(p, ctx, onSaved) {
+export function productoForm(p, ctx, onSaved, prefill = {}) {
   const nuevo = !p;
   p = p || { nombre: '', categoria_id: categoriasOrden()[0]?.id, proveedor_id: '', codigo: '', unidad: 'u', costo: '', margen: store.ajustes.margen_defecto,
-    precio: '', stock: 0, stock_minimo: 5, stock_ideal: '', controla_vencimiento: false, activo: true, notas: '' };
+    precio: '', stock: 0, stock_minimo: 5, stock_ideal: '', controla_vencimiento: false, activo: true, notas: '', ...prefill };
   const opt = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   modal({
     title: nuevo ? 'Nuevo producto' : 'Editar producto', wide: true,
@@ -273,7 +273,7 @@ export function abrirIngreso(prefill = {}, ctx) {
         el.querySelectorAll('#lines [data-rm]').forEach((b) => (b.onclick = () => { lines.splice(+b.dataset.rm, 1); drawLines(); }));
       };
       const add = (p) => { const l = lines.find((x) => x.id === p.id); if (l) l.cant++; else lines.push({ id: p.id, cant: 1, costo: +p.costo, venc: '' }); drawLines(); };
-      productPicker(el.querySelector('#buscar'), add);
+      productPicker(el.querySelector('#buscar'), add, (codigo) => productoForm(null, { refresh: () => {} }, add, { codigo }));
       el.querySelector('#crear').onclick = () => productoForm(null, { refresh: () => {} }, add);
       el.querySelector('#pago').onchange = (e) => { el.querySelector('#medio-wrap').hidden = !e.target.checked; };
       drawLines();
