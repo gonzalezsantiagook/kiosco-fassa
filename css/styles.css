@@ -390,5 +390,4 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 @media (max-width: 719px) {
   .cat-grid { gap: .4rem; margin-bottom: .8rem; }
   .cat-btn { min-height: 48px; padding: .55rem .6rem .55rem .9rem; font-size: .92rem; }
-  #f-cat + *, .card > h3 + p.small-text { display: none; }
 }
