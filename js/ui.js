@@ -143,19 +143,29 @@ export function downloadFile(filename, content, type = 'application/json') {
 }
 
 // ---------- Marca: logo de Kiosco Fassa (toldo + FASSA + — KIOSCO —) ----------
-export function toldoSVG(cls = '') {
-  const w = 40.8; let panels = '';
+// Logo final: toldo de 5 paños (rojo/blanco) con la "A" en el último,
+// "FASSA" y "KIOSCO" entre dos líneas rojas. Medidas tomadas del logo original.
+function toldoPaths() {
+  const w = 126; let out = '';
   for (let i = 0; i < 5; i++) {
-    const x = i * w; const red = i % 2 === 0;
-    panels += `<path d="M${x + 1} 8 V30 a${w / 2 - 1} ${w / 2 - 1} 0 0 0 ${w - 2} 0 V8 Z" fill="${red ? 'var(--brand)' : 'var(--paper)'}" stroke="var(--brand)" stroke-width="2.4"/>`;
+    const x = i * w;
+    out += i % 2 === 0
+      ? `<path d="M${x} 0V97a63 63 0 0 0 ${w} 0V0Z" fill="var(--brand)"/>`
+      : `<path d="M${x + 2} 8V97a61 61 0 0 0 ${w - 4} 0V8Z" fill="var(--paper)" stroke="var(--brand)" stroke-width="4"/>`;
   }
-  return `<svg class="toldo ${cls}" viewBox="0 0 204 52" aria-hidden="true">${panels}
-    <rect x="0" y="0" width="204" height="11" rx="1.5" fill="var(--brand)"/>
-    <text x="183.6" y="36" text-anchor="middle" font-size="12.5" font-weight="600" fill="#fff" font-family="Jost, sans-serif">A</text></svg>`;
+  return out + `<rect width="630" height="8" rx="3" fill="var(--brand)"/>
+    <text x="567" y="118" text-anchor="middle" font-size="52" font-weight="600" fill="#fff" font-family="Jost, sans-serif">A</text>`;
+}
+export function toldoSVG(cls = '') {
+  return `<svg class="toldo ${cls}" viewBox="0 0 630 162" aria-hidden="true">${toldoPaths()}</svg>`;
 }
 export function logoHTML({ size = 'md' } = {}) {
-  return `<div class="logo logo-${size}" aria-label="Fassa Kiosco">${toldoSVG()}
-    <span class="logo-word">FASSA</span><span class="logo-sub"><i></i>KIOSCO<i></i></span></div>`;
+  if (size === 'xs') return `<div class="logo logo-xs" aria-label="Fassa Kiosco">${toldoSVG()}<span class="logo-word">FASSA</span></div>`;
+  return `<div class="logo logo-${size}" role="img" aria-label="Fassa Kiosco"><svg class="logo-svg" viewBox="-6 -6 642 470">${toldoPaths()}
+    <text x="15" y="367" textLength="605" lengthAdjust="spacing" font-size="152" font-weight="500" fill="var(--ink)" font-family="Jost, sans-serif">FASSA</text>
+    <rect x="81" y="433.5" width="72" height="3" fill="var(--brand)"/><rect x="477" y="433.5" width="72" height="3" fill="var(--brand)"/>
+    <text x="202" y="451" textLength="226" lengthAdjust="spacing" font-size="37" font-weight="400" fill="var(--ink)" font-family="Jost, sans-serif">KIOSCO</text>
+  </svg></div>`;
 }
 
 // ---------- Íconos de línea ----------

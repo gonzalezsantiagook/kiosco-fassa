@@ -35,14 +35,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: .9rem 0; }
 
 /* ---------- Logo ---------- */
 .logo { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; color: var(--ink); }
-.logo .toldo { display: block; width: 96px; height: auto; }
-.logo-word { font-family: "Jost", sans-serif; font-weight: 400; font-size: 2.6rem; letter-spacing: .32em; margin: .55rem 0 0 .32em; }
-.logo-sub { display: flex; align-items: center; gap: .7em; font-size: .72rem; letter-spacing: .42em; font-weight: 400; margin-top: .55rem; padding-left: .42em; }
-.logo-sub i { display: block; width: 2.6em; height: 1.5px; background: var(--brand); }
-.logo-lg .toldo { width: 132px; } .logo-lg .logo-word { font-size: 3.2rem; } .logo-lg .logo-sub { font-size: .8rem; }
-.logo-sm .toldo { width: 70px; } .logo-sm .logo-word { font-size: 1.75rem; margin-top: .4rem; } .logo-sm .logo-sub { font-size: .58rem; margin-top: .4rem; }
-.logo-xs { flex-direction: row; gap: .5rem; }
-.logo-xs .toldo { width: 38px; } .logo-xs .logo-word { font-size: 1.05rem; letter-spacing: .26em; margin: 0; } .logo-xs .logo-sub { display: none; }
+.logo-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.logo-lg { width: min(300px, 78vw); } .logo-md { width: 230px; } .logo-sm { width: 188px; }
+.logo-xs { flex-direction: row; align-items: center; gap: .6rem; }
+.logo-xs .toldo { display: block; width: 50px; height: auto; } .logo-xs .logo-word { font-family: "Jost", sans-serif; font-weight: 500; font-size: 1.2rem; letter-spacing: .3em; }
 
 /* ---------- Formularios ---------- */
 input, select, textarea { font: inherit; font-size: 16px; color: inherit; border: 1px solid var(--line); border-radius: var(--r-sm); padding: .6rem .75rem; background: var(--field); width: 100%; min-height: 46px; transition: border-color .15s, box-shadow .15s; }
@@ -119,8 +115,9 @@ fieldset.price-box .span3 { grid-column: 1 / -1; margin: 0; }
 .sidebar { display: none; }
 main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: .75rem; padding: .7rem 1rem; padding-top: max(.7rem, env(safe-area-inset-top)); background: rgba(247,244,239,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.top-logo { display: flex; }
+.top-logo { display: flex; padding-right: .8rem; border-right: 1px solid var(--line); }
 .top-logo .logo-word { display: none; }
+.top-logo .toldo { width: 62px; }
 .top-title { flex: 1; overflow: hidden; }
 .top-title h1 { font-size: 1.2rem; margin: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-title .today { display: none; color: var(--muted); font-size: .85rem; }
