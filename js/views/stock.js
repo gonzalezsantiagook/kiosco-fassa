@@ -27,8 +27,8 @@ export function render(el, ctx) {
     <div class="kpi"><span>Mercadería a precio de venta</span><b>${money(valVenta)}</b><small>ganancia potencial ${money(valVenta - valCosto)}</small></div>
   </div>
   <div class="actions-row">
-    <button class="btn primary" id="nuevo-cod"><i data-ic="scan"></i>Nuevo con código</button>
-    <button class="btn" id="nuevo"><i data-ic="plus"></i>Nuevo producto</button>
+    <button class="btn primary big span-all" id="nuevo-cod"><i data-ic="scan"></i>Nuevo producto escaneando</button>
+    <button class="btn" id="nuevo"><i data-ic="plus"></i>Nuevo sin código</button>
     <a class="btn" href="#/carga"><i data-ic="mic"></i>Carga rápida</a>
     <button class="btn" id="ingreso"><i data-ic="inbox"></i>Ingreso de mercadería</button>
     <button class="btn" id="precios"><i data-ic="tag"></i>Actualizar precios</button>
@@ -92,16 +92,19 @@ export async function nuevoDesdeCodigo(code, ctx, onSaved) {
   if (existe) { toast(`Ya está cargado: ${existe.nombre}`); return productoForm(existe, ctx, onSaved); }
   toast('Buscando el producto…');
   const info = await infoPorCodigo(code);
-  const pre = { codigo: code };
+  const pre = { codigo: code, _conCodigo: true };
   if (info) { pre.nombre = info.nombre; pre._info = info; if (info.categoria_id) pre.categoria_id = info.categoria_id; }
   productoForm(null, ctx, onSaved, pre);
 }
 
-function modalNuevoCodigo(ctx) {
+export function modalNuevoCodigo(ctx) {
   modal({
-    title: 'Nuevo producto con código',
-    body: `<p class="muted small-text">Escaneá el código con la pistolita${camaraDisponible() ? ' o con la cámara' : ''}. Buscamos el nombre del producto y solo completás el costo y el % de ganancia.</p>
-      <div class="picker-field"><input id="cod" class="input-big" inputmode="numeric" placeholder="Código de barras" autofocus autocomplete="off">${botonCamara()}</div>`,
+    title: 'Nuevo producto escaneando',
+    body: `<div class="stack">
+      <p class="muted small-text">Paso 1: escaneá el código del producto. Buscamos el nombre y la categoría; después solo completás el costo y el % de ganancia.</p>
+      ${camaraDisponible() ? '<button type="button" class="btn primary big" id="abrir-cam"><i data-ic="scan"></i>Escanear con la cámara</button><div class="or-sep"><span>o con la pistolita</span></div>' : ''}
+      <input id="cod" class="input-big" inputmode="numeric" placeholder="Escaneá o escribí el código" ${camaraDisponible() && matchMedia('(pointer: coarse)').matches ? '' : 'autofocus'} autocomplete="off">
+    </div>`,
     footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Continuar</button>',
     onMount(el, close) {
       const inp = el.querySelector('#cod');
@@ -109,7 +112,9 @@ function modalNuevoCodigo(ctx) {
       const seguir = (code) => { code = String(code || inp.value).trim(); if (!code) return inp.focus(); close(); nuevoDesdeCodigo(code, ctx); };
       inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); seguir(); } };
       el.querySelector('[data-save]').onclick = () => seguir();
-      el.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: seguir }));
+      const cam = () => escanear({ titulo: 'Escaneá el producto nuevo', onCode: seguir });
+      el.querySelector('#abrir-cam')?.addEventListener('click', cam);
+      if (camaraDisponible() && matchMedia('(pointer: coarse)').matches) cam(); // en el celu abre la cámara directo
     },
   });
 }
@@ -128,7 +133,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required ${p._info ? '' : 'autofocus'} placeholder="Ej: Coca-Cola 500ml"></label>
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
-      <label>Código de barras <small class="muted">(opcional)</small><span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" inputmode="numeric">${botonCamara('cod-cam')}</span></label>
+      <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" inputmode="numeric" ${p._conCodigo ? 'required' : ''}>${botonCamara('cod-cam')}</span></label>
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
         <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ${p._info ? 'autofocus' : ''}></label>
@@ -184,6 +189,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           stock_minimo: toNum(d.stock_minimo), stock_ideal: d.stock_ideal === '' ? null : toNum(d.stock_ideal),
           controla_vencimiento: !!d.controla_vencimiento, notas: d.notas, activo: p.activo !== false,
         };
+        if (p._conCodigo && !row.codigo) return toast('Falta el código de barras', 'err');
         if (row.codigo && all('productos').some((x) => x.codigo === row.codigo && x.id !== p.id)) return toast('Ya existe un producto con ese código', 'err');
         const stockNuevo = toNum(d.stock);
         let saved;

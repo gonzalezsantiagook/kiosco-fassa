@@ -1,4 +1,5 @@
 import { all, store, productosActivos, stockBajo, byId, catNombre, esEfectivo } from '../store.js';
+import { modalNuevoCodigo } from './stock.js';
 import { esc, money, num, hoy, addDays, startOfWeek, startOfMonth, fmtShort, fmtDate, barChart, daysBetween, DIAS, parseISO } from '../ui.js';
 
 const sum = (arr, k = 'monto') => arr.reduce((a, r) => a + (+r[k] || 0), 0);
@@ -49,6 +50,7 @@ export function render(el, ctx) {
     <a class="btn primary big" href="#/ventas"><i data-ic="plus"></i>Registrar venta</a>
     <a class="btn big" href="#/cierre"><i data-ic="cierre"></i>Cierre de caja</a>
     <a class="btn big" href="#/pedidos"><i data-ic="pedidos"></i>Armar pedido</a>
+    <button class="btn big" id="nuevo-escaneando"><i data-ic="scan"></i>Nuevo producto</button>
   </div>
 
   <div class="grid-2">
@@ -82,6 +84,7 @@ export function render(el, ctx) {
       }).join('')}</tbody></table>` : `<p class="muted">Nada vence en los próximos ${store.ajustes.dias_alerta_venc} días.</p>`}
     </section>
   </div>`;
+  el.querySelector('#nuevo-escaneando').onclick = () => modalNuevoCodigo(ctx);
 }
 
 export { esEfectivo };

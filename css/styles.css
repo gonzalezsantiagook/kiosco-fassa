@@ -441,3 +441,4 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .cod-info { display: flex; gap: .8rem; align-items: center; padding: .7rem .9rem; border-radius: 14px; background: #eef8f1; border: 1px solid #cfe9d8; }
 .cod-info img { width: 54px; height: 54px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
 .cod-info div { display: grid; gap: .15rem; }
+.actions-row > .span-all { grid-column: 1 / -1; }
