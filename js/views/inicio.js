@@ -1,5 +1,7 @@
 import { all, store, productosActivos, stockBajo, byId, catNombre, esEfectivo } from '../store.js';
 import { modalNuevoCodigo } from './stock.js';
+import { totalAdeudado, deudores, fiadoDisponible } from '../fiado.js';
+import { topGanancia } from './ranking.js';
 import { esc, money, num, hoy, addDays, startOfWeek, startOfMonth, fmtShort, fmtDate, barChart, daysBetween, DIAS, parseISO } from '../ui.js';
 
 const sum = (arr, k = 'monto') => arr.reduce((a, r) => a + (+r[k] || 0), 0);
@@ -30,6 +32,7 @@ export function render(el, ctx) {
     dias.push({ label: fmtShort(f), tip: `${DIAS[parseISO(f).getDay()]} ${fmtShort(f)}`, value: sum(ventas.filter((v) => v.fecha === f)) });
   }
 
+  const top = topGanancia(startOfWeek(h), h, 3);
   const tareas = [
     { ok: vHoy.length > 0, txt: 'Registrar las ventas del día', r: 'ventas' },
     { ok: descontadoHoy, txt: 'Descontar del stock lo vendido', r: 'cierre' },
@@ -43,6 +46,7 @@ export function render(el, ctx) {
     <div class="kpi"><span>Esta semana</span><b>${money(sum(vSem))}</b><small>desde el lunes</small></div>
     <div class="kpi"><span>Este mes</span><b>${money(sum(vMes))}</b><small>promedio ${money(sum(vMes) / (daysBetween(startOfMonth(h), h) + 1))} por día</small></div>
     <div class="kpi"><span>Gastos / retiros hoy</span><b>${money(sum(egHoy))}</b><small>${egHoy.length} movimientos</small></div>
+    ${fiadoDisponible() && totalAdeudado() ? `<a class="kpi kpi-link" href="#/fiado"><span>Fiado a cobrar</span><b class="neg">${money(totalAdeudado())}</b><small>${deudores().length} cliente${deudores().length === 1 ? '' : 's'} · ver cuentas</small></a>` : ''}
   </div>
 
   ${prods.length ? '' : `<div class="notice"><i data-ic="carga"></i><span><b>Empezá cargando los productos.</b> Con la carga rápida podés dictarlos o pegar una lista de Excel.</span><a class="btn small primary" href="#/carga">Carga rápida</a></div>`}
@@ -64,6 +68,11 @@ export function render(el, ctx) {
       ${barChart(dias, { height: 150 })}
     </section>
   </div>
+
+  ${top.length ? `<section class="card">
+    <div class="card-head"><h3><i data-ic="ranking"></i>Lo que más ganancia dejó esta semana</h3><a href="#/ranking" class="btn small">Ver ranking</a></div>
+    <ol class="rk-mini">${top.map((r, i) => `<li><span class="rk-pos">${i + 1}</span><b>${esc(byId('productos', r.id).nombre)}</b><span class="muted">${num(r.u)} u</span><b class="pos">${money(r.gan)}</b></li>`).join('')}</ol>
+  </section>` : ''}
 
   <div class="grid-2">
     <section class="card">

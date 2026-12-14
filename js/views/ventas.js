@@ -4,11 +4,12 @@ import { productPicker, medioChips } from '../components.js';
 import { productoPorCodigo, productoPorCodigoFresco } from '../codigos.js';
 import { escanear } from '../scanner.js';
 import { nuevoDesdeCodigo } from './stock.js';
+import { mediosVenta, esFiado, campoCliente, bindCampoCliente, puedeFiar, anotarFiado, quitarVentasDeFiado, clienteDeVenta } from '../fiado.js';
 
-const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null, ultimo: null };
+const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null, ultimo: null, cliente: null };
 
 export function render(el, ctx) {
-  const medios = store.ajustes.medios;
+  const medios = mediosVenta();
   if (!medios.includes(st.medio)) st.medio = medios[0];
   const cats = categoriasOrden();
   if (!cats.find((c) => c.id === st.cat)) st.cat = cats[0]?.id;
@@ -45,7 +46,7 @@ export function render(el, ctx) {
         <tr><td class="muted">${hora(v.created_at)}</td>
           <td><i class="dot" style="background:${esc(catColor(v.categoria_id))}"></i>${esc(v.producto_id ? `${num(v.cantidad)} × ${byId('productos', v.producto_id)?.nombre || v.nota}` : catNombre(v.categoria_id))}
             ${!v.producto_id && v.nota ? `<br><small class="muted">${esc(v.nota)}</small>` : ''}</td>
-          <td><small>${esc(v.medio_pago)}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(v.monto)}</b></td>
+          <td><small>${esc(v.medio_pago)}${esFiado(v.medio_pago) && clienteDeVenta(v.id) ? `: <b>${esc(clienteDeVenta(v.id).nombre)}</b>` : ''}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(v.monto)}</b></td>
           <td><button class="icon-btn" data-del="${v.id}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`).join('')}</tbody></table>`
         : '<p class="muted">Todavía no hay ventas registradas este día.</p>'}</div>
     </section>
@@ -57,8 +58,9 @@ export function render(el, ctx) {
   el.querySelectorAll('input[name=medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     const v = byId('ventas', b.dataset.del);
-    if (!await confirmar(`¿Borrar esta venta de ${money(v.monto)}?${v.producto_id ? ' El stock se va a devolver.' : ''}`, { danger: true, ok: 'Borrar' })) return;
+    if (!await confirmar(`¿Borrar esta venta de ${money(v.monto)}?${v.producto_id ? ' El stock se va a devolver.' : ''}${esFiado(v.medio_pago) ? ' También se descuenta de la cuenta del cliente.' : ''}`, { danger: true, ok: 'Borrar' })) return;
     await busy(null, async () => {
+      if (esFiado(v.medio_pago)) await quitarVentasDeFiado([v]);
       if (v.producto_id) await anularMovimientos(v.id);
       await remove('ventas', v.id);
       toast('Venta borrada');
@@ -66,7 +68,20 @@ export function render(el, ctx) {
     ctx.refresh();
   }));
 
+  bindCampoCliente(el, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'medio' });
   if (st.modo === 'categoria') bindCategoria(el, ctx); else bindProducto(el, ctx);
+}
+
+// Si la forma de pago es Fiado: controla el cliente y, ya guardadas las ventas, las anota en su cuenta.
+async function fiadoOk(monto) { return !esFiado(st.medio) || puedeFiar(st.cliente, monto); }
+// Después de fiar vuelve a la primera forma de pago (así la venta siguiente no queda fiada sin querer).
+// Devuelve el texto " · fiado a X" para el aviso.
+async function anotarSiFiado(rows, vend) {
+  if (!esFiado(st.medio) || !rows.length) return '';
+  await anotarFiado(st.cliente, rows, vend);
+  const txt = ` · fiado a ${byId('clientes', st.cliente)?.nombre || ''}`;
+  st.medio = store.ajustes.medios[0]; st.cliente = null;
+  return txt;
 }
 
 function vendChips() {
@@ -109,6 +124,7 @@ function formCategoria(cats, medios) {
     <label>Importe<input id="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" placeholder="$ 0" required autofocus></label>
     ${vendChips()}
     <label>Forma de pago</label>${medioChips(medios, st.medio)}
+    ${campoCliente(st.cliente, esFiado(st.medio))}
     <label>Nota (opcional)<input id="nota" placeholder="Ej: 2 cajas de alfajores"></label>
     <button class="btn primary big" type="submit">Guardar venta</button>
   </form>`;
@@ -123,7 +139,7 @@ function bindCategoria(el, ctx) {
   const monto = el.querySelector('#monto');
   el.querySelector('#deshacer-ult')?.addEventListener('click', async () => {
     const v = byId('ventas', st.ultimo); if (!v) return;
-    await busy(null, async () => { await anularMovimientos(v.id); await remove('ventas', v.id); });
+    await busy(null, async () => { if (esFiado(v.medio_pago)) await quitarVentasDeFiado([v]); await anularMovimientos(v.id); await remove('ventas', v.id); });
     st.ultimo = null; toast('Venta deshecha, el stock volvió'); ctx.refresh();
   });
   productPicker(el.querySelector('#scanq'), (p) => { registrarEscaneo(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
@@ -132,10 +148,11 @@ function bindCategoria(el, ctx) {
     e.preventDefault();
     const m = toNum(monto.value);
     if (m <= 0) return toast('Ingresá un importe', 'err');
-    if (!vendOk()) return;
+    if (!vendOk() || !await fiadoOk(m)) return;
     await busy(e.target.querySelector('button[type=submit]'), async () => {
-      await insert('ventas', { fecha: st.fecha, categoria_id: st.cat, medio_pago: st.medio, monto: m, nota: el.querySelector('#nota').value.trim(), vendedor: st.vend || null });
-      toast(`${money(m)} en ${catNombre(st.cat)} ✓`);
+      const rows = await insert('ventas', { fecha: st.fecha, categoria_id: st.cat, medio_pago: st.medio, monto: m, nota: el.querySelector('#nota').value.trim(), vendedor: st.vend || null });
+      const fq = await anotarSiFiado(rows, st.vend);
+      toast(`${money(m)} en ${catNombre(st.cat)}${fq} ✓`);
       ctx.refresh();
     });
   };
@@ -157,6 +174,7 @@ function formProducto(medios) {
   <div class="total-row"><span>Total</span><b>${money(total)}</b></div>
   ${vendChips()}
   <label>Forma de pago</label>${medioChips(medios, st.medio)}
+  ${campoCliente(st.cliente, esFiado(st.medio))}
   <div class="row-end"><button class="btn ghost" id="vaciar" ${st.cart.length ? '' : 'disabled'}>Vaciar</button>
   <button class="btn primary big" id="confirmar" ${st.cart.length ? '' : 'disabled'}>Confirmar venta</button></div>`;
 }
@@ -188,11 +206,14 @@ function registrarEscaneo(p, ctx) {
     if (!vendOk()) return null;
     const precio = +p.precio;
     if (!(precio > 0)) { toast(`${p.nombre} no tiene precio de venta. Cargalo en Stock.`, 'err'); return null; }
-    const [row] = await insert('ventas', { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio || store.ajustes.medios[0], monto: round2(precio),
+    st.medio = st.medio || store.ajustes.medios[0];
+    if (!await fiadoOk(precio)) return null;
+    const [row] = await insert('ventas', { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(precio),
       producto_id: p.id, cantidad: 1, nota: p.nombre, vendedor: st.vend || null });
+    const fq = await anotarSiFiado([row], st.vend);
     await moverStock([{ producto_id: p.id, cantidad: -1, precio_unit: precio, ref: row.id }], { tipo: 'venta', fecha: st.fecha, nota: 'Venta rápida (escaneo)' });
     st.ultimo = row.id;
-    toast(`${p.nombre} · ${money(precio)} registrada ✓${+byId('productos', p.id)?.stock < 0 ? ' — ojo: stock en negativo' : ''}`);
+    toast(`${p.nombre} · ${money(precio)} registrada${fq} ✓${+byId('productos', p.id)?.stock < 0 ? ' — ojo: stock en negativo' : ''}`);
     if (location.hash.startsWith('#/ventas')) ctx.refresh();
     return row;
   }).catch((e) => { toast('No se pudo guardar: ' + (e.message || e), 'err'); return null; });
@@ -216,16 +237,17 @@ function bindProducto(el, ctx) {
   el.querySelector('#vaciar').onclick = () => { st.cart = []; ctx.refresh(); };
   el.querySelector('#confirmar').onclick = (e) => busy(e.currentTarget, async () => {
     const lines = st.cart.filter((l) => l.cant > 0 && byId('productos', l.id));
-    if (!lines.length || !vendOk()) return;
+    if (!lines.length || !vendOk() || !await fiadoOk(lines.reduce((a, l) => a + l.cant * l.precio, 0))) return;
     const rows = await insert('ventas', lines.map((l) => {
       const p = byId('productos', l.id);
       return { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: st.vend || null };
     }));
     await moverStock(lines.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
       { tipo: 'venta', fecha: st.fecha, nota: 'Venta por producto' });
+    const fq = await anotarSiFiado(rows, st.vend);
     const tot = rows.reduce((a, r) => a + r.monto, 0);
     st.cart = [];
-    toast(`Venta de ${money(tot)} registrada ✓`);
+    toast(`Venta de ${money(tot)} registrada${fq} ✓`);
     ctx.refresh();
   });
 }
@@ -237,7 +259,7 @@ export const ventaRapidaAbierta = () => vrAgregar;
 
 export function abrirVentaRapida(prod, ctx) {
   if (vrAgregar) return vrAgregar(prod);
-  const medios = store.ajustes.medios;
+  const medios = mediosVenta();
   if (!medios.includes(st.medio)) st.medio = medios[0];
   const hoyStr = hoy();
   let vend = (st.fecha === hoyStr && st.vend) || vendedorActual(hoyStr) || null;
@@ -254,7 +276,8 @@ export function abrirVentaRapida(prod, ctx) {
     body: `<div class="vr"><div class="vr-lines"></div>
       <button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
       ${vs.length ? `<div class="vend-field"><label>Vendió</label><div class="chips">${vs.map((v) => `<label class="chip vend"><input type="radio" name="vr-vend" value="${esc(v)}" ${v === vend ? 'checked' : ''}><span><i data-ic="user"></i>${esc(v)}</span></label>`).join('')}</div></div>` : ''}
-      <label>Forma de pago</label>${medioChips(medios, st.medio, 'vr-medio')}</div>`,
+      <label>Forma de pago</label>${medioChips(medios, st.medio, 'vr-medio')}
+      ${campoCliente(st.cliente, esFiado(st.medio))}</div>`,
     footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary big" id="vr-cobrar">Cobrar</button>',
     onMount(m, cerrar) {
       draw = () => {
@@ -276,6 +299,7 @@ export function abrirVentaRapida(prod, ctx) {
       };
       m.querySelectorAll('input[name=vr-vend]').forEach((r) => (r.onchange = () => { vend = r.value; }));
       m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
+      bindCampoCliente(m, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'vr-medio' });
       m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
         return productoPorCodigoFresco(code).then((p) => (p ? add(p) : `El código ${code} no está cargado`));
       } });
@@ -283,6 +307,7 @@ export function abrirVentaRapida(prod, ctx) {
         const ok = lines.filter((l) => l.cant > 0 && byId('productos', l.id));
         if (!ok.length) return;
         if (vs.length && !vend) return toast('Elegí quién vendió', 'err');
+        if (!await fiadoOk(ok.reduce((a, l) => a + l.cant * l.precio, 0))) return;
         if (vend) { setVendedor(vend); st.vend = vend; }
         const rows = await insert('ventas', ok.map((l) => {
           const p = byId('productos', l.id);
@@ -290,8 +315,9 @@ export function abrirVentaRapida(prod, ctx) {
         }));
         await moverStock(ok.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
           { tipo: 'venta', fecha: hoyStr, nota: 'Venta rápida (escáner)' });
+        const fq = await anotarSiFiado(rows, vend);
         if (ok.length === 1) st.ultimo = rows[0].id;
-        toast(`Venta de ${money(rows.reduce((a, r) => a + r.monto, 0))} registrada ✓`);
+        toast(`Venta de ${money(rows.reduce((a, r) => a + r.monto, 0))} registrada${fq} ✓`);
         cerrar(); ctx.refresh();
       });
     },

@@ -1,5 +1,5 @@
-import { db, isDemo } from './db.js';
-import { loadAll, seedIfEmpty, store, vendedorActual, setVendedor, refrescarCatalogo, segDesdeRefresco } from './store.js';
+import { db, isDemo, estadoRed, subirPendientes } from './db.js';
+import { loadAll, seedIfEmpty, store, vendedorActual, setVendedor, refrescarCatalogo, segDesdeRefresco, datosDe } from './store.js';
 import { esc, toast, hoy, fmtLargo, logoHTML, icon, modal } from './ui.js';
 import * as inicio from './views/inicio.js';
 import * as ventas from './views/ventas.js';
@@ -10,6 +10,8 @@ import * as pedidos from './views/pedidos.js';
 import * as vencimientos from './views/vencimientos.js';
 import * as informes from './views/informes.js';
 import * as ajustes from './views/ajustes.js';
+import * as fiado from './views/fiado.js';
+import * as ranking from './views/ranking.js';
 import { pareceCodigo } from './components.js';
 import { productoPorCodigo, productoPorCodigoFresco, limpiarCodigo } from './codigos.js';
 import { escanear, camaraDisponible } from './scanner.js';
@@ -22,6 +24,8 @@ const ROUTES = {
   carga: { title: 'Carga rápida de productos', short: 'Carga rápida', icon: 'carga', view: carga },
   pedidos: { title: 'Pedidos a proveedores', short: 'Pedidos', icon: 'pedidos', view: pedidos },
   vencimientos: { title: 'Vencimientos', short: 'Vencimientos', icon: 'venc', view: vencimientos },
+  fiado: { title: 'Fiado · cuentas de clientes', short: 'Fiado', icon: 'fiado', view: fiado },
+  ranking: { title: 'Ranking semanal', short: 'Ranking', icon: 'ranking', view: ranking },
   informes: { title: 'Informes', short: 'Informes', icon: 'informes', view: informes },
   ajustes: { title: 'Ajustes', short: 'Ajustes', icon: 'ajustes', view: ajustes },
 };
@@ -128,6 +132,7 @@ function renderShell() {
       <header class="topbar">
         <div class="top-logo">${logoHTML({ size: 'xs' })}</div>
         <div class="top-title"><h1 id="page-title"></h1><span class="today">${fmtLargo(hoy())}</span></div>
+        <button type="button" id="red" class="red-chip" hidden></button>
       </header>
       <div id="view" class="view"></div>
       <button class="scan-fab" data-scan-btn aria-label="Escanear código">${icon('scan')}<span>Escanear</span></button>
@@ -160,7 +165,45 @@ function renderShell() {
   };
 }
 
-async function logout() { await db.logout(); renderLogin(); }
+// ---------- Sin internet: aviso arriba ----------
+let habiaPendientes = false; let ventasPendientes = 0;
+function pintarRed() {
+  const b = document.getElementById('red'); if (!b) return;
+  const { sinConexion, pendientes, subiendo, ventas } = estadoRed();
+  const queda = ventas ? `${ventas} venta${ventas === 1 ? '' : 's'} para subir` : `${pendientes} cambio${pendientes === 1 ? '' : 's'} para subir`;
+  const off = sinConexion || !navigator.onLine;
+  const desde = datosDe ? ` · datos del ${new Date(datosDe).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
+  let txt = '';
+  if (subiendo && pendientes) txt = `Subiendo… (${queda})`;
+  else if (off) txt = `Sin internet${pendientes ? ` · ${queda}` : ''}${desde}`;
+  else if (pendientes) txt = queda;
+  b.hidden = !txt; b.textContent = txt; b.className = 'red-chip' + (off ? ' off' : '');
+  b.title = 'Las ventas y cambios se guardan en este dispositivo y se suben solos cuando vuelve internet. Tocá para reintentar.';
+  b.onclick = () => subirPendientes();
+}
+window.addEventListener('kiosco:red', (e) => {
+  pintarRed();
+  if (e.detail.pendientes) { habiaPendientes = true; ventasPendientes = Math.max(ventasPendientes, e.detail.ventas); }
+});
+window.addEventListener('online', pintarRed);
+window.addEventListener('offline', () => { pintarRed(); toast('Sin internet: podés seguir vendiendo, se guarda en este dispositivo', 'err'); });
+window.addEventListener('kiosco:subido', () => {
+  if (ventasPendientes) toast(`Volvió internet: se subieron ${ventasPendientes === 1 ? 'la venta hecha' : `las ${ventasPendientes} ventas hechas`} sin conexión ✓`);
+  else if (habiaPendientes) toast('Volvió internet: se subió todo lo pendiente ✓');
+  habiaPendientes = false; ventasPendientes = 0;
+  sincronizar(true);
+});
+window.addEventListener('kiosco:no-subido', (e) => toast('Un cambio hecho sin internet no se pudo guardar: ' + e.detail.error, 'err'));
+
+if ('serviceWorker' in navigator && !navigator.webdriver) { // (en pruebas automáticas no)
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+async function logout() {
+  const { pendientes } = estadoRed();
+  if (pendientes && !confirm(`Hay ${pendientes} cambio(s) sin subir porque no hay internet. Si salís ahora se suben cuando vuelvas a entrar en este dispositivo. ¿Salir igual?`)) return;
+  await db.logout(); renderLogin();
+}
 
 function renderRoute() {
   const view = document.getElementById('view');
@@ -191,7 +234,9 @@ async function sincronizar(completo = false) {
   if (sincronizando || !document.querySelector('.tabbar')) return;
   sincronizando = true;
   try {
+    await subirPendientes();
     if (completo) await loadAll(); else await refrescarCatalogo();
+    pintarRed();
     const a = document.activeElement;
     const ocupado = document.querySelector('.modal-bg, .scan-bg') || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
     if (!ocupado) renderRoute();
@@ -207,7 +252,7 @@ document.addEventListener('visibilitychange', () => {
 // Al entrar a pantallas con totales (caja, ventas, informes) se traen también las ventas de los otros dispositivos.
 window.addEventListener('hashchange', () => {
   if (segDesdeRefresco() < 20) return;
-  setTimeout(() => sincronizar(['cierre', 'ventas', 'inicio', 'informes'].includes(routeName())), 50);
+  setTimeout(() => sincronizar(['cierre', 'ventas', 'inicio', 'informes', 'ranking', 'fiado'].includes(routeName())), 50);
 });
 
 async function start() {
@@ -224,6 +269,8 @@ async function start() {
   }
   renderShell();
   renderRoute();
+  pintarRed();
+  if (datosDe) toast('Sin internet: se abrió con los datos guardados en este dispositivo', 'err');
   preguntarQuienAtiende();
 }
 

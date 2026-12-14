@@ -1,4 +1,5 @@
 import { all, store, byId, categoriasOrden, productosActivos, catNombre, catColor, esEfectivo } from '../store.js';
+import { mediosVenta, totalAdeudado, deudores, fiadoDisponible } from '../fiado.js';
 import { esc, money, num, pct, hoy, addDays, startOfWeek, startOfMonth, endOfMonth, daysBetween, fmtDate, fmtShort, parseISO,
   DIAS, MESES, barChart, hBars, downloadCSV, round2 } from '../ui.js';
 
@@ -85,7 +86,7 @@ export function render(el, ctx) {
   const vendMap = new Map(); ventas.forEach((v) => { const k = v.vendedor || 'Sin asignar'; vendMap.set(k, (vendMap.get(k) || 0) + +v.monto); });
   const vendRows = [...vendMap.entries()].sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ label: k, value: v }));
   const diasVend = new Map(); ventas.forEach((v) => { const k = v.vendedor || 'Sin asignar'; if (!diasVend.has(k)) diasVend.set(k, new Set()); diasVend.get(k).add(v.fecha); });
-  const medios = store.ajustes.medios.map((m) => ({ label: m, value: sum(ventas.filter((v) => v.medio_pago === m)) }));
+  const medios = mediosVenta().map((m) => ({ label: m, value: sum(ventas.filter((v) => v.medio_pago === m)) }));
   const egTipos = new Map(); egresos.forEach((e) => egTipos.set(e.tipo, (egTipos.get(e.tipo) || 0) + +e.monto));
   const cierres = all('cierres').filter(inR);
   const difCaja = sum(cierres, 'diferencia');
@@ -96,7 +97,7 @@ export function render(el, ctx) {
       .map(([k, t]) => `<button data-p="${k}" class="${st.periodo === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     ${st.periodo === 'custom' ? `<label class="inline">Desde <input type="date" id="desde" value="${desde}"></label><label class="inline">Hasta <input type="date" id="hasta" value="${hasta}"></label>` : ''}
   </div>
-  <p class="muted">Período: <b>${fmtDate(desde)}</b> al <b>${fmtDate(hasta)}</b> (${nDias} días)</p>
+  <p class="muted">Período: <b>${fmtDate(desde)}</b> al <b>${fmtDate(hasta)}</b> (${nDias} días) · <a href="#/ranking">Ver el ranking semanal de productos →</a></p>
 
   <div class="kpis">
     <div class="kpi"><span>Ventas totales</span><b>${money(total)}</b>${delta(total, totalP)}</div>
@@ -104,6 +105,7 @@ export function render(el, ctx) {
     <div class="kpi"><span>Gastos y retiros</span><b>${money(sum(egresos))}</b><small>${egresos.length} movimientos</small></div>
     <div class="kpi"><span>Ventas − gastos</span><b class="${total - sum(egresos) < 0 ? 'neg' : ''}">${money(total - sum(egresos))}</b><small>flujo de caja del período</small></div>
     <div class="kpi"><span>Ganancia bruta estimada</span><b>${money(ganProd)}</b><small>margen ${pct(impProd ? (ganProd / impProd) * 100 : 0)} sobre lo descontado del stock</small></div>
+    ${fiadoDisponible() ? `<div class="kpi"><span>Fiado a cobrar (hoy)</span><b class="${totalAdeudado() ? 'neg' : ''}">${money(totalAdeudado())}</b><small><a href="#/fiado">${deudores().length} clientes con deuda</a></small></div>` : ''}
     <div class="kpi"><span>Diferencias de caja</span><b class="${difCaja < 0 ? 'neg' : ''}">${money(difCaja)}</b><small>${cierres.length} cierres · mermas ${money(mermas.reduce((a, m) => a - m.cantidad * m.costo_unit, 0))}</small></div>
   </div>
 

@@ -1,6 +1,7 @@
 import { all, store, byId, insert, upsert, remove, moverStock, stockActual, anularMovimientos, categoriasOrden, productosActivos,
   catNombre, provNombre, esEfectivo, TIPOS_EGRESO, vendedorActual } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtLargo, round2, uid } from '../ui.js';
+import { esFiado, FIADO } from '../fiado.js';
 
 const st = { fecha: hoy(), modo: 'vendidos', cat: 'todas', q: '', pend: {}, billetes: {} };
 const BILLETES = [20000, 10000, 2000, 1000, 500, 200, 100, 50, 20, 10];
@@ -8,7 +9,11 @@ const sum = (arr, k = 'monto') => arr.reduce((a, r) => a + (+r[k] || 0), 0);
 
 export function render(el, ctx) {
   const f = st.fecha;
-  const medios = store.ajustes.medios;
+  const ventasDia = all('ventas').filter((v) => v.fecha === f);
+  // la columna Fiado aparece solo si ese día se fió algo
+  const medios = ventasDia.some((v) => esFiado(v.medio_pago)) ? [...store.ajustes.medios, FIADO] : store.ajustes.medios;
+  const cobros = all('cuenta_movs').filter((m) => m.tipo === 'pago' && m.fecha === f);
+  const cobrosEf = sum(cobros.filter((m) => esEfectivo(m.medio_pago)));
   const cats = categoriasOrden();
   const ventas = all('ventas').filter((v) => v.fecha === f);
   const egresos = all('egresos').filter((e) => e.fecha === f).sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -94,7 +99,7 @@ export function render(el, ctx) {
       <select name="tipo">${TIPOS_EGRESO.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
       <select name="proveedor_id"><option value="">— Proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select>
       <input name="descripcion" placeholder="Detalle">
-      <select name="medio_pago">${medios.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
+      <select name="medio_pago">${store.ajustes.medios.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
       ${(store.ajustes.vendedores || []).length ? `<select name="vendedor" aria-label="Quién">${(store.ajustes.vendedores || []).map((v) => `<option ${v === vendedorActual(f) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>` : ''}
       <input name="monto" type="number" step="any" min="0" placeholder="$ Monto" required>
       <button class="btn">Agregar</button>
@@ -113,6 +118,7 @@ export function render(el, ctx) {
       <label>Efectivo al abrir (cambio)<input name="inicial" type="number" step="any" value="${inicial}"></label>
       <div class="calc">
         <div><span>+ Ventas en efectivo</span><b>${money(ventasEf)}</b></div>
+        ${cobros.length ? `<div><span>+ Cobros de fiado en efectivo <small class="muted">(${cobros.length} pago${cobros.length === 1 ? '' : 's'}${cobros.length > cobros.filter((m) => esEfectivo(m.medio_pago)).length ? `; ${money(sum(cobros) - cobrosEf)} por otros medios` : ''})</small></span><b>${money(cobrosEf)}</b></div>` : ''}
         <div><span>− Gastos/retiros en efectivo</span><b>${money(egresosEf)}</b></div>
         <div class="tot"><span>= Debería haber</span><b id="esperado"></b></div>
       </div>
@@ -159,7 +165,7 @@ export function render(el, ctx) {
 
   const fc = el.querySelector('#f-cierre');
   const recalc = () => {
-    const esp = toNum(fc.inicial.value) + ventasEf - egresosEf;
+    const esp = toNum(fc.inicial.value) + ventasEf + cobrosEf - egresosEf;
     el.querySelector('#esperado').textContent = money(esp);
     const d = el.querySelector('#diff');
     if (fc.contado.value === '') { d.innerHTML = ''; return esp; }

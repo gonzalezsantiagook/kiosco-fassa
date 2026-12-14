@@ -1,5 +1,6 @@
 // Estado en memoria + operaciones de negocio (stock, precios, etc.)
-import { db, TABLES, isDemo, faltaFuncionStock } from './db.js';
+import { db, TABLES, isDemo, faltaFuncionStock, pendientes, subirPendientes, esErrorDeRed } from './db.js';
+import { guardarCopia, leerCopia } from './copia-local.js';
 import { uid, round2, hoy, addDays, toast } from './ui.js';
 
 export const DEFAULT_AJUSTES = {
@@ -63,17 +64,46 @@ export const provNombre = (id) => byId('proveedores', id)?.nombre || 'Sin provee
 export const esEfectivo = (medio) => /efectivo/i.test(medio || '');
 
 let ultimoRefresco = Date.now();
+export let datosDe = null; // null = del servidor; si no, fecha de la copia local que se está usando
 export async function loadAll() {
-  const res = await Promise.all(TABLES.map((t) => db.list(t)));
-  TABLES.forEach((t, i) => { store.data[t] = res[i]; });
+  if (!isDemo) await subirPendientes().catch(() => {}); // primero subir lo que quedó pendiente
+  try {
+    const res = await Promise.all(TABLES.map((t) => db.list(t)));
+    TABLES.forEach((t, i) => { store.data[t] = res[i]; });
+    datosDe = null;
+  } catch (e) {
+    // sin internet: se abre con la última copia guardada en este dispositivo
+    const copia = !isDemo && esErrorDeRed(e) ? await leerCopia() : null;
+    if (!copia) throw e;
+    TABLES.forEach((t) => { store.data[t] = copia.data[t] || []; });
+    datosDe = copia.cuando;
+  }
+  aplicarPendientes();
   ultimoRefresco = Date.now();
   store.ajustes = { ...DEFAULT_AJUSTES, ...(byId('ajustes', 'general')?.data || {}) };
+  if (!isDemo && datosDe === null) guardarCopia(store.data);
 }
+
+// Lo que todavía no se subió (cola sin internet) se vuelve a aplicar sobre lo que vino del servidor.
+function aplicarPendientes(tablas) {
+  for (const op of pendientes()) {
+    if (op.k === 'stock') { if (!tablas || tablas.includes('productos')) { const p = byId('productos', op.id); if (p) p.stock = round2((+p.stock || 0) + op.delta); } continue; }
+    if (tablas && !tablas.includes(op.t)) continue;
+    if (op.k === 'insert' || op.k === 'upsert') for (const r of op.rows) { const cur = byId(op.t, r.id); if (cur) Object.assign(cur, r); else all(op.t).push({ ...r }); }
+    else if (op.k === 'update') { const r = byId(op.t, op.id); if (r) Object.assign(r, op.patch); }
+    else if (op.k === 'remove') store.data[op.t] = all(op.t).filter((r) => !op.ids.includes(r.id));
+  }
+}
+
+// Guarda la copia local un ratito después de cada cambio (para abrir sin internet).
+let tCopia = null;
+function copiaPronto() { if (isDemo) return; clearTimeout(tCopia); tCopia = setTimeout(() => guardarCopia(store.data), 2000); }
 
 export async function insert(t, rows) {
   rows = [].concat(rows).map((r) => ({ id: uid(), created_at: new Date().toISOString(), ...r }));
   await db.insert(t, rows);
   all(t).push(...rows);
+  copiaPronto();
   return rows;
 }
 
@@ -84,6 +114,7 @@ export async function upsert(t, rows) {
     const cur = byId(t, r.id);
     if (cur) Object.assign(cur, r); else all(t).push(r);
   }
+  copiaPronto();
 }
 
 // Cambia solo los campos indicados de varios registros (nunca reescribe la fila entera,
@@ -97,7 +128,8 @@ export async function actualizar(t, cambios) {
 // Stock actual en el servidor (Map id -> stock). Si no hay conexión usa la copia local.
 export async function stockActual(ids) {
   let frescos = [];
-  try { frescos = await db.getMany('productos', ids, 'id,stock'); } catch {}
+  // con cambios sin subir, el número bueno es el de este dispositivo
+  if (!pendientes().length) try { frescos = await db.getMany('productos', ids, 'id,stock'); } catch {}
   const m = new Map(ids.map((id) => [id, +byId('productos', id)?.stock || 0]));
   for (const r of frescos) { m.set(r.id, +r.stock || 0); const p = byId('productos', r.id); if (p) p.stock = r.stock; }
   return m;
@@ -115,10 +147,18 @@ async function sumarStock(deltas) {
       if (p) p.stock = nuevo ?? round2((+p.stock || 0) + deltas.get(id));
     }));
   }
+  copiaPronto();
   if (faltaFuncionStock && !avisoStock) {
     avisoStock = true;
     toast('Falta correr la migración 3 en Supabase (stock seguro con varios dispositivos)', 'err');
   }
+}
+
+// Vuelve a traer del servidor algunas tablas (sin perder lo que está por subir).
+export async function refrescarTablas(tablas) {
+  const res = await Promise.all(tablas.map((t) => db.list(t)));
+  tablas.forEach((t, i) => { store.data[t] = res[i]; });
+  aplicarPendientes(tablas);
 }
 
 // Vuelve a traer los productos (y categorías) del servidor: lo que cargaron
@@ -126,6 +166,7 @@ async function sumarStock(deltas) {
 export async function refrescarCatalogo() {
   const [prods, cats] = await Promise.all([db.list('productos'), db.list('categorias')]);
   store.data.productos = prods; store.data.categorias = cats; ultimoRefresco = Date.now();
+  aplicarPendientes(['productos', 'categorias']);
 }
 export const segDesdeRefresco = () => (Date.now() - ultimoRefresco) / 1000;
 
@@ -133,6 +174,7 @@ export async function update(t, id, patch) {
   await db.update(t, id, patch);
   const r = byId(t, id);
   if (r) Object.assign(r, patch);
+  copiaPronto();
   return r;
 }
 
@@ -140,11 +182,12 @@ export async function remove(t, ids) {
   ids = [].concat(ids);
   await db.remove(t, ids);
   store.data[t] = all(t).filter((r) => !ids.includes(r.id));
+  copiaPronto();
 }
 
 export async function saveAjustes(patch) {
   // parte de lo último del servidor, así no pisa ajustes cambiados en otro dispositivo
-  try { const [r] = await db.getMany('ajustes', ['general']); if (r?.data) store.ajustes = { ...DEFAULT_AJUSTES, ...r.data }; } catch {}
+  if (!pendientes().length) try { const [r] = await db.getMany('ajustes', ['general']); if (r?.data) store.ajustes = { ...DEFAULT_AJUSTES, ...r.data }; } catch {}
   store.ajustes = { ...store.ajustes, ...patch };
   await upsert('ajustes', [{ id: 'general', data: store.ajustes, created_at: new Date().toISOString() }]);
 }
