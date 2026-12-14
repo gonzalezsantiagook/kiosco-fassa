@@ -44,6 +44,9 @@ export function escanear({ titulo = 'Escanear código', continuo = false, onCode
   bg.innerHTML = `<div class="scan-top"><b>${esc(titulo)}</b><button class="scan-x" aria-label="Cerrar">${icon('close')}</button></div>
     <div class="scan-view"><video playsinline muted autoplay></video><div class="scan-frame"><i></i></div></div>
     <div class="scan-bottom"><p class="scan-msg">Apuntá al código de barras</p>
+      <form class="scan-manual" hidden><input inputmode="numeric" autocomplete="off" placeholder="Número del código" aria-label="Código de barras">
+        <button class="btn primary" type="submit">Usar</button></form>
+      <button type="button" class="btn scan-tecla"><i data-ic="edit"></i>Escribir el código a mano</button>
       ${continuo ? '<button class="btn primary big scan-ok">Listo</button>' : ''}</div>`;
   document.body.append(bg);
   const video = bg.querySelector('video'); const msg = bg.querySelector('.scan-msg');
@@ -58,6 +61,17 @@ export function escanear({ titulo = 'Escanear código', continuo = false, onCode
   document.addEventListener('keydown', onKey, true);
   bg.querySelector('.scan-x').onclick = cerrar;
   bg.querySelector('.scan-ok')?.addEventListener('click', cerrar);
+  // Carga manual del número (código gastado, borroso o que la cámara no lee)
+  const form = bg.querySelector('.scan-manual'); const inpMan = form.querySelector('input');
+  bg.querySelector('.scan-tecla').onclick = (e) => { form.hidden = false; e.currentTarget.hidden = true; inpMan.focus(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const code = inpMan.value.replace(/\s+/g, '').trim();
+    if (!code) return inpMan.focus();
+    if (!continuo) { cerrar(); onCode(code); return; }
+    const r = await onCode(code);
+    msg.textContent = r || code; inpMan.value = ''; inpMan.focus();
+  };
 
   (async () => {
     try {

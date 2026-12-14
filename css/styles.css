@@ -474,3 +474,10 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .tabbar .tab-scan:active b { transform: scale(.94); }
 @media (max-width: 1023px) { .scan-fab { display: none; } #toasts { bottom: calc(var(--tab-h) + var(--safe-b) + 12px); } }
 .tabbar .tab-scan span { transform: translateY(-6px); }
+.scan-manual { display: flex; gap: .5rem; }
+.scan-manual input { flex: 1; min-width: 0; font-size: 1.15rem; letter-spacing: .06em; background: #fff; color: var(--ink); }
+.scan-tecla { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); width: 100%; }
+.scan-bottom [hidden] { display: none !important; }
+.scan-bottom .scan-manual .btn { width: auto; flex: none; padding-inline: 1.3rem; }
+.scan-bottom .btn.scan-tecla { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.28); }
+.scan-manual input { padding: .8rem 1rem; border-radius: 14px; border: 0; }
