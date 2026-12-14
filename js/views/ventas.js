@@ -1,7 +1,7 @@
 import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2, modal } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
-import { productoPorCodigo } from '../codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco } from '../codigos.js';
 import { escanear } from '../scanner.js';
 import { nuevoDesdeCodigo } from './stock.js';
 
@@ -201,6 +201,8 @@ function registrarEscaneo(p, ctx) {
 }
 
 export async function codigoDesconocido(codigo, ctx) {
+  const ya = await productoPorCodigoFresco(codigo); // quizás lo cargaron desde otro dispositivo
+  if (ya) return escaneado(ya, ctx);
   nuevoDesdeCodigo(codigo, ctx, (p) => { if (p) escaneado(p, ctx); });
 }
 
@@ -275,8 +277,7 @@ export function abrirVentaRapida(prod, ctx) {
       m.querySelectorAll('input[name=vr-vend]').forEach((r) => (r.onchange = () => { vend = r.value; }));
       m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
       m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
-        const p = productoPorCodigo(code);
-        return p ? add(p) : `El código ${code} no está cargado`;
+        return productoPorCodigoFresco(code).then((p) => (p ? add(p) : `El código ${code} no está cargado`));
       } });
       m.querySelector('#vr-cobrar').onclick = (e) => busy(e.currentTarget, async () => {
         const ok = lines.filter((l) => l.cant > 0 && byId('productos', l.id));
@@ -305,7 +306,7 @@ export function abrirVentaRapida(prod, ctx) {
 
 // Escaneo universal: producto cargado → venta rápida; no cargado → ofrecer alta en stock.
 export async function escaneoUniversal(code, ctx) {
-  const p = productoPorCodigo(code);
+  const p = await productoPorCodigoFresco(code);
   if (p) return abrirVentaRapida(p, ctx);
   // no está: elegir un producto cargado sin código (y vender) o cargarlo nuevo al stock
   nuevoDesdeCodigo(code, ctx, (prod, modo) => { if (prod && modo === 'asignado') abrirVentaRapida(prod, ctx); });

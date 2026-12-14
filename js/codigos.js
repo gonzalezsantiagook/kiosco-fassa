@@ -4,7 +4,7 @@
 // · Un producto puede tener más de un código (separados por coma), por ejemplo
 //   cuando el fabricante cambia el envase o el pack trae otro código.
 // · Un código no puede estar en dos productos.
-import { all, productosActivos } from './store.js';
+import { all, productosActivos, refrescarCatalogo } from './store.js';
 
 export const limpiarCodigo = (c) => String(c ?? '').trim().replace(/[\s.\-_]/g, '').toUpperCase();
 export const claveCodigo = (c) => { const l = limpiarCodigo(c); return /^\d+$/.test(l) ? l.replace(/^0+/, '') : l; };
@@ -39,4 +39,13 @@ export function codigosRepetidos() {
   const m = new Map();
   for (const p of all('productos')) for (const c of codigosDe(p)) { const k = claveCodigo(c); m.set(k, [...(m.get(k) || []), p]); }
   return [...m.entries()].filter(([, ps]) => new Set(ps.map((p) => p.id)).size > 1).map(([k, ps]) => ({ codigo: k, productos: ps }));
+}
+
+/** Busca el código; si no está en este dispositivo, trae el catálogo actualizado del
+ *  servidor y vuelve a buscar (por si lo cargaron desde otro celu o compu). */
+export async function productoPorCodigoFresco(c) {
+  const p = productoPorCodigo(c);
+  if (p) return p;
+  try { await refrescarCatalogo(); } catch { return null; }
+  return productoPorCodigo(c);
 }

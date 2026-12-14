@@ -1,6 +1,6 @@
 // Estado en memoria + operaciones de negocio (stock, precios, etc.)
-import { db, TABLES, isDemo } from './db.js';
-import { uid, round2, hoy, addDays } from './ui.js';
+import { db, TABLES, isDemo, faltaFuncionStock } from './db.js';
+import { uid, round2, hoy, addDays, toast } from './ui.js';
 
 export const DEFAULT_AJUSTES = {
   negocio: 'Kiosco Fassa',
@@ -62,9 +62,11 @@ export const catColor = (id) => byId('categorias', id)?.color || '#94a3b8';
 export const provNombre = (id) => byId('proveedores', id)?.nombre || 'Sin proveedor';
 export const esEfectivo = (medio) => /efectivo/i.test(medio || '');
 
+let ultimoRefresco = Date.now();
 export async function loadAll() {
   const res = await Promise.all(TABLES.map((t) => db.list(t)));
   TABLES.forEach((t, i) => { store.data[t] = res[i]; });
+  ultimoRefresco = Date.now();
   store.ajustes = { ...DEFAULT_AJUSTES, ...(byId('ajustes', 'general')?.data || {}) };
 }
 
@@ -83,6 +85,49 @@ export async function upsert(t, rows) {
     if (cur) Object.assign(cur, r); else all(t).push(r);
   }
 }
+
+// Cambia solo los campos indicados de varios registros (nunca reescribe la fila entera,
+// así no se pisan cambios hechos desde otro dispositivo). cambios = [{ id, ...campos }]
+export async function actualizar(t, cambios) {
+  for (let i = 0; i < cambios.length; i += 10) {
+    await Promise.all(cambios.slice(i, i + 10).map(({ id, ...patch }) => update(t, id, patch)));
+  }
+}
+
+// Stock actual en el servidor (Map id -> stock). Si no hay conexión usa la copia local.
+export async function stockActual(ids) {
+  let frescos = [];
+  try { frescos = await db.getMany('productos', ids, 'id,stock'); } catch {}
+  const m = new Map(ids.map((id) => [id, +byId('productos', id)?.stock || 0]));
+  for (const r of frescos) { m.set(r.id, +r.stock || 0); const p = byId('productos', r.id); if (p) p.stock = r.stock; }
+  return m;
+}
+
+// Suma/resta stock en el servidor (en un solo paso): nunca parte de la copia local,
+// así las ventas de distintos dispositivos no se pisan.
+let avisoStock = false;
+async function sumarStock(deltas) {
+  const ids = [...deltas.keys()].filter((id) => byId('productos', id) && deltas.get(id));
+  for (let i = 0; i < ids.length; i += 10) {
+    await Promise.all(ids.slice(i, i + 10).map(async (id) => {
+      const nuevo = await db.sumarStock(id, deltas.get(id));
+      const p = byId('productos', id);
+      if (p) p.stock = nuevo ?? round2((+p.stock || 0) + deltas.get(id));
+    }));
+  }
+  if (faltaFuncionStock && !avisoStock) {
+    avisoStock = true;
+    toast('Falta correr la migración 3 en Supabase (stock seguro con varios dispositivos)', 'err');
+  }
+}
+
+// Vuelve a traer los productos (y categorías) del servidor: lo que cargaron
+// desde otro celu o compu aparece sin tener que recargar la app.
+export async function refrescarCatalogo() {
+  const [prods, cats] = await Promise.all([db.list('productos'), db.list('categorias')]);
+  store.data.productos = prods; store.data.categorias = cats; ultimoRefresco = Date.now();
+}
+export const segDesdeRefresco = () => (Date.now() - ultimoRefresco) / 1000;
 
 export async function update(t, id, patch) {
   await db.update(t, id, patch);
@@ -124,13 +169,9 @@ export async function moverStock(items, { tipo, fecha = hoy(), nota = '', ref = 
     };
   });
   const saved = await insert('movimientos', movs);
-  const nuevos = new Map();
-  for (const m of movs) {
-    const p = nuevos.get(m.producto_id) || { ...byId('productos', m.producto_id) };
-    p.stock = round2((+p.stock || 0) + m.cantidad);
-    nuevos.set(p.id, p);
-  }
-  await upsert('productos', [...nuevos.values()]);
+  const deltas = new Map();
+  for (const m of movs) deltas.set(m.producto_id, round2((deltas.get(m.producto_id) || 0) + m.cantidad));
+  await sumarStock(deltas);
   return saved;
 }
 
@@ -138,14 +179,9 @@ export async function moverStock(items, { tipo, fecha = hoy(), nota = '', ref = 
 export async function anularMovimientos(ref) {
   const movs = all('movimientos').filter((m) => m.ref === ref);
   if (!movs.length) return;
-  const nuevos = new Map();
-  for (const m of movs) {
-    const p = nuevos.get(m.producto_id) || (byId('productos', m.producto_id) && { ...byId('productos', m.producto_id) });
-    if (!p) continue;
-    p.stock = round2((+p.stock || 0) - m.cantidad);
-    nuevos.set(p.id, p);
-  }
-  await upsert('productos', [...nuevos.values()]);
+  const deltas = new Map();
+  for (const m of movs) if (byId('productos', m.producto_id)) deltas.set(m.producto_id, round2((deltas.get(m.producto_id) || 0) - m.cantidad));
+  await sumarStock(deltas);
   await remove('movimientos', movs.map((m) => m.id));
 }
 

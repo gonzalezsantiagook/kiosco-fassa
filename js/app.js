@@ -1,5 +1,5 @@
 import { db, isDemo } from './db.js';
-import { loadAll, seedIfEmpty, store, vendedorActual, setVendedor } from './store.js';
+import { loadAll, seedIfEmpty, store, vendedorActual, setVendedor, refrescarCatalogo, segDesdeRefresco } from './store.js';
 import { esc, toast, hoy, fmtLargo, logoHTML, icon, modal } from './ui.js';
 import * as inicio from './views/inicio.js';
 import * as ventas from './views/ventas.js';
@@ -11,7 +11,7 @@ import * as vencimientos from './views/vencimientos.js';
 import * as informes from './views/informes.js';
 import * as ajustes from './views/ajustes.js';
 import { pareceCodigo } from './components.js';
-import { productoPorCodigo, limpiarCodigo } from './codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, limpiarCodigo } from './codigos.js';
 import { escanear, camaraDisponible } from './scanner.js';
 
 const ROUTES = {
@@ -88,8 +88,7 @@ document.addEventListener('keydown', (e) => {
     if (vr && modales.length === 1) {
       e.preventDefault(); e.stopPropagation();
       if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
-      const p = productoPorCodigo(code);
-      if (p) vr(p); else toast(`El código ${code} no está cargado`, 'err');
+      productoPorCodigoFresco(code).then((p) => (p ? vr(p) : toast(`El código ${code} no está cargado`, 'err')));
     }
     return;
   }
@@ -104,10 +103,11 @@ document.addEventListener('keydown', (e) => {
 // · en Stock: abrir la ficha o el alta del producto
 // · en Ventas: lo que indique el modo (venta rápida al instante o carrito)
 // · en el resto: si está cargado abre la venta rápida; si no, ofrece cargarlo al stock
-function manejarCodigo(code) {
+async function manejarCodigo(code) {
   const r = routeName();
+  const p = await productoPorCodigoFresco(code); // si no está acá, se consulta al servidor antes de decir que no existe
   if (r === 'stock') return stock.nuevoDesdeCodigo(code, ctx);
-  if (r === 'ventas') { const p = productoPorCodigo(code); return p ? ventas.escaneado(p, ctx) : ventas.codigoDesconocido(code, ctx); }
+  if (r === 'ventas') return p ? ventas.escaneado(p, ctx) : ventas.codigoDesconocido(code, ctx);
   return ventas.escaneoUniversal(code, ctx);
 }
 
@@ -181,6 +181,34 @@ async function reload() {
   await loadAll();
   renderRoute();
 }
+
+// ---------- Varios dispositivos ----------
+// Cada dispositivo trae del servidor lo que cargaron los otros: cada 45 s mientras la app
+// está a la vista, al volver a la app y al cambiar de pantalla. Solo redibuja si no hay
+// nada a medio cargar (ventanas abiertas, cámara o un campo en uso).
+let sincronizando = false;
+async function sincronizar(completo = false) {
+  if (sincronizando || !document.querySelector('.tabbar')) return;
+  sincronizando = true;
+  try {
+    if (completo) await loadAll(); else await refrescarCatalogo();
+    const a = document.activeElement;
+    const ocupado = document.querySelector('.modal-bg, .scan-bg') || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName));
+    if (!ocupado) renderRoute();
+  } catch { /* sin conexión: se reintenta en la próxima vuelta */ } finally { sincronizando = false; }
+}
+let vueltas = 0;
+setInterval(() => { if (document.visibilityState === 'visible') sincronizar(++vueltas % 4 === 0); }, 45000); // cada 3 min trae todo
+let ocultoDesde = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { ocultoDesde = Date.now(); return; }
+  sincronizar(Date.now() - ocultoDesde > 120000); // si estuvo un rato en otra app, trae todo (ventas, caja, etc.)
+});
+// Al entrar a pantallas con totales (caja, ventas, informes) se traen también las ventas de los otros dispositivos.
+window.addEventListener('hashchange', () => {
+  if (segDesdeRefresco() < 20) return;
+  setTimeout(() => sincronizar(['cierre', 'ventas', 'inicio', 'informes'].includes(routeName())), 50);
+});
 
 async function start() {
   app.innerHTML = `<div class="loading">${logoHTML({ size: 'md' })}</div>`;

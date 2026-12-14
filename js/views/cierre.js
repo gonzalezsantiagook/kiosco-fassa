@@ -1,4 +1,4 @@
-import { all, store, byId, insert, upsert, remove, moverStock, anularMovimientos, categoriasOrden, productosActivos,
+import { all, store, byId, insert, upsert, remove, moverStock, stockActual, anularMovimientos, categoriasOrden, productosActivos,
   catNombre, provNombre, esEfectivo, TIPOS_EGRESO, vendedorActual } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtLargo, round2, uid } from '../ui.js';
 
@@ -197,12 +197,14 @@ function calcPendientes() {
 
 async function descontar(btn, ctx) {
   const items = [];
+  // en modo conteo se compara contra el stock real del servidor (otro dispositivo pudo vender)
+  const reales = st.modo === 'vendidos' ? null : await stockActual(Object.keys(st.pend).filter((id) => st.pend[id] !== ''));
   for (const [id, v] of Object.entries(st.pend)) {
     const p = byId('productos', id); if (!p || v === '') continue;
     const n = toNum(v);
     if (st.modo === 'vendidos') { if (n > 0) items.push({ producto_id: id, cantidad: -n, tipo: 'venta' }); }
     else {
-      const diff = round2(n - +p.stock);
+      const diff = round2(n - (reales.get(id) ?? +p.stock));
       if (diff < 0) items.push({ producto_id: id, cantidad: diff, tipo: 'venta', nota: 'Conteo de cierre' });
       if (diff > 0) items.push({ producto_id: id, cantidad: diff, tipo: 'ajuste', nota: 'Conteo de cierre (sobrante)' });
     }

@@ -1,5 +1,5 @@
 // Carga rápida de productos: dictado por voz, texto libre o pegado desde Excel.
-import { all, store, byId, insert, upsert, moverStock, categoriasOrden, productosActivos, precioDesde, margenDesde } from '../store.js';
+import { all, store, byId, insert, upsert, actualizar, refrescarCatalogo, moverStock, categoriasOrden, productosActivos, precioDesde, margenDesde } from '../store.js';
 import { esc, money, num, toNum, toast, busy, confirmar, icon } from '../ui.js';
 import { productoPorCodigo, duenoDelCodigo, codigosDe, unirCodigos, limpiarCodigo } from '../codigos.js';
 
@@ -206,7 +206,8 @@ export function render(el, ctx) {
     const filas = st.filas.filter((f) => f.nombre.trim());
     const margenDef = st.margen ?? store.ajustes.margen_defecto;
     const nuevas = filas.filter((f) => !f.existeId);
-    // un código no puede quedar en dos productos
+    // un código no puede quedar en dos productos (se valida contra lo último del servidor)
+    if (nuevas.some((f) => f.codigo)) await refrescarCatalogo().catch(() => {});
     const vistos = new Map();
     for (const f of nuevas) {
       if (!f.codigo) continue;
@@ -223,16 +224,16 @@ export function render(el, ctx) {
     })));
     const existentes = filas.filter((f) => f.existeId);
     const cambios = existentes.filter((f) => f.costo && f.costo !== +byId('productos', f.existeId).costo)
-      .map((f) => ({ ...byId('productos', f.existeId), costo: f.costo, precio: f.precio || precioDesde(f.costo, byId('productos', f.existeId).margen) }));
+      .map((f) => ({ id: f.existeId, costo: f.costo, precio: f.precio || precioDesde(f.costo, byId('productos', f.existeId).margen) }));
     // existentes sin código: se les guarda el código de la lista
     for (const f of existentes) {
       const p = byId('productos', f.existeId);
       if (f.codigo && !codigosDe(p).length && !duenoDelCodigo(f.codigo, p.id)) {
         const c = cambios.find((x) => x.id === p.id);
-        if (c) c.codigo = unirCodigos([f.codigo]); else cambios.push({ ...p, codigo: unirCodigos([f.codigo]) });
+        if (c) c.codigo = unirCodigos([f.codigo]); else cambios.push({ id: p.id, codigo: unirCodigos([f.codigo]) });
       }
     }
-    if (cambios.length) await upsert('productos', cambios);
+    if (cambios.length) await actualizar('productos', cambios);
     const movs = [
       ...creados.map((p, i) => ({ producto_id: p.id, cantidad: nuevas[i].cantidad, tipo: 'inicial', nota: 'Carga rápida' })),
       ...existentes.map((f) => ({ producto_id: f.existeId, cantidad: f.cantidad, tipo: 'ingreso', nota: 'Carga rápida' })),

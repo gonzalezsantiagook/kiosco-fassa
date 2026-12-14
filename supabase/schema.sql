@@ -175,3 +175,10 @@ end $$;
 insert into usuarios_permitidos (email) values
   ('fassa@kiosco.app')
 on conflict do nothing;
+
+-- Stock seguro con varios dispositivos: suma/resta en un solo paso en el servidor.
+create or replace function ajustar_stock(p_id uuid, p_delta numeric)
+returns numeric language sql security invoker set search_path = public as $$
+  update productos set stock = round(stock + p_delta, 2) where id = p_id returning stock;
+$$;
+grant execute on function ajustar_stock(uuid, numeric) to authenticated;

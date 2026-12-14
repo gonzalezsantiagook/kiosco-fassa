@@ -29,6 +29,7 @@ function check({ error }) {
 // Si la base todavía no tiene la columna "vendedor" (falta correr la migración),
 // guarda igual sin ese dato en vez de fallar.
 export let faltaMigracion = false;
+export let faltaFuncionStock = false;
 async function conReintento(rows, fn) {
   const res = await fn(rows);
   if (res.error && /vendedor/.test(res.error.message || '')) {
@@ -72,6 +73,38 @@ export const db = {
       if (res.data.length < 1000) break;
     }
     return out;
+  },
+
+  // Filas frescas del servidor por id (para no trabajar con datos viejos de este dispositivo).
+  async getMany(table, ids, cols = '*') {
+    ids = [...new Set(ids)];
+    if (!ids.length) return [];
+    if (isDemo) return (lsLoad()[table] || []).filter((r) => ids.includes(r.id));
+    const c = await sb(); const out = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const res = await c.from(table).select(cols).in('id', ids.slice(i, i + 200));
+      check(res); out.push(...res.data);
+    }
+    return out;
+  },
+
+  // Suma delta al stock en el servidor en un solo paso (función ajustar_stock).
+  // Si la base todavía no tiene la función (falta la migración 3), lee y escribe.
+  async sumarStock(id, delta) {
+    if (isDemo) { // operación sincrónica: atómica entre pestañas
+      const d = lsLoad(); const r = (d.productos || []).find((x) => x.id === id);
+      if (!r) return null;
+      r.stock = Math.round(((+r.stock || 0) + delta) * 100) / 100; lsSave(d); return r.stock;
+    }
+    const c = await sb();
+    const res = await c.rpc('ajustar_stock', { p_id: id, p_delta: delta });
+    if (!res.error) { faltaFuncionStock = false; return res.data == null ? null : +res.data; }
+    if (!/ajustar_stock|function|PGRST202|42883/i.test(`${res.error.code} ${res.error.message}`)) check(res);
+    faltaFuncionStock = true;
+    const cur = await c.from('productos').select('stock').eq('id', id).single(); check(cur);
+    const nuevo = Math.round(((+cur.data.stock || 0) + delta) * 100) / 100;
+    check(await c.from('productos').update({ stock: nuevo }).eq('id', id));
+    return nuevo;
   },
 
   async insert(table, rows) {

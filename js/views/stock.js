@@ -1,8 +1,8 @@
-import { all, store, byId, insert, upsert, update, moverStock, categoriasOrden, productosActivos, catNombre, catColor, provNombre,
+import { all, store, byId, insert, upsert, update, actualizar, stockActual, refrescarCatalogo, moverStock, categoriasOrden, productosActivos, catNombre, catColor, provNombre,
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
 import { productPicker } from '../components.js';
-import { productoPorCodigo, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo } from '../codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
 
@@ -96,7 +96,7 @@ export function render(el, ctx) {
 // onSaved(producto, 'nuevo' | 'asignado')
 export async function nuevoDesdeCodigo(code, ctx, onSaved) {
   code = limpiarCodigo(code); if (!code) return;
-  const existe = productoPorCodigo(code);
+  const existe = await productoPorCodigoFresco(code);
   if (existe) { toast(`Ya está cargado: ${existe.nombre}`); return productoForm(existe, ctx, onSaved); }
   const arch = duenoDelCodigo(code);
   if (arch) {
@@ -147,6 +147,7 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
             <span class="asig-go">Asignar</span></button>`).join('')
           : `<p class="muted small-text">${q.length ? 'No hay productos con ese nombre.' : 'Escribí el nombre para buscarlo.'}</p>`;
         cand.querySelectorAll('[data-id]').forEach((b) => (b.onclick = async () => {
+          await refrescarCatalogo().catch(() => {});
           const p = byId('productos', b.dataset.id);
           const vc = validarCodigos(unirCodigos([...codigosDe(p), code]), p.id);
           if (vc.error) return toast(vc.error, 'err');
@@ -196,6 +197,7 @@ function modalAsignarCodigos(ctx) {
         const ac = box.querySelector('#ac');
         const guardar = async (code) => {
           code = limpiarCodigo(code || ac.value); if (!code) return ac.focus();
+          await refrescarCatalogo().catch(() => {});
           const vc = validarCodigos(code, p.id);
           if (vc.error) { toast(vc.error, 'err'); ac.select(); return; }
           await busy(null, () => update('productos', p.id, { codigo: vc.codigo }));
@@ -307,6 +309,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           controla_vencimiento: !!d.controla_vencimiento, notas: d.notas, activo: p.activo !== false,
         };
         if (p._conCodigo && !row.codigo) return toast('Falta el código de barras', 'err');
+        if (row.codigo) await refrescarCatalogo().catch(() => {}); // validar contra lo último del servidor
         const vc = validarCodigos(row.codigo, p.id);
         if (vc.error) return toast(vc.error, 'err');
         row.codigo = vc.codigo;
@@ -317,7 +320,9 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           if (stockNuevo) await moverStock([{ producto_id: saved.id, cantidad: stockNuevo }], { tipo: 'inicial', nota: 'Stock inicial' });
         } else {
           saved = await update('productos', p.id, row);
-          const diff = round2(stockNuevo - +p.stock);
+          // solo si el usuario cambió el número; la diferencia se calcula contra el stock real del servidor
+          let diff = 0;
+          if (stockNuevo !== +p.stock) diff = round2(stockNuevo - (await stockActual([p.id])).get(p.id));
           if (diff) await moverStock([{ producto_id: p.id, cantidad: diff }], { tipo: 'ajuste', nota: 'Corrección desde ficha' });
         }
         toast('Producto guardado ✓'); close();
@@ -407,9 +412,9 @@ function modalPrecios(ctx) {
         const rows = sel().map((p) => {
           const costo = f.modo.value === 'costo' ? round2(p.costo * (1 + v / 100)) : +p.costo;
           const margen = f.modo.value === 'margen' ? v : +p.margen;
-          return { ...p, costo, margen, precio: precioDesde(costo, margen) };
+          return { id: p.id, costo, margen, precio: precioDesde(costo, margen) };
         });
-        await upsert('productos', rows);
+        await actualizar('productos', rows);
         toast(`${rows.length} precios actualizados ✓`); close(); ctx.refresh();
       }); };
     },
@@ -466,8 +471,8 @@ export function abrirIngreso(prefill = {}, ctx) {
         const ref = prefill.pedido_id || 'ingreso-' + uid();
         if (el.querySelector('#upd').checked) {
           const cambios = ls.filter((l) => l.costo && l.costo !== +byId('productos', l.id).costo)
-            .map((l) => { const p = byId('productos', l.id); return { ...p, costo: l.costo, precio: precioDesde(l.costo, p.margen) }; });
-          if (cambios.length) await upsert('productos', cambios);
+            .map((l) => { const p = byId('productos', l.id); return { id: p.id, costo: l.costo, precio: precioDesde(l.costo, p.margen) }; });
+          if (cambios.length) await actualizar('productos', cambios);
         }
         await moverStock(ls.map((l) => ({ producto_id: l.id, cantidad: l.cant, costo_unit: l.costo })), { tipo: 'ingreso', fecha, nota: prov ? `Proveedor: ${provNombre(prov)}` : '', ref });
         const lotes = ls.filter((l) => l.venc).map((l) => ({ producto_id: l.id, cantidad: l.cant, vencimiento: l.venc, estado: 'activo', nota: '' }));
