@@ -421,3 +421,11 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
   .table.cart td:nth-child(2)::before { content: "Cant."; color: var(--muted); font-size: .8rem; margin-right: .4rem; }
   .table.cart td:nth-child(3)::before { content: "$"; color: var(--muted); font-size: .8rem; margin-right: .3rem; }
 }
+
+/* Venta rápida: escanear producto */
+.scan-quick { display: grid; gap: .45rem; margin-bottom: .4rem; }
+.scan-quick label { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-weight: 500; }
+.scan-quick label .ic { width: 18px; height: 18px; color: var(--brand); }
+.scan-quick label small { font-weight: 400; }
+.or-sep { display: flex; align-items: center; gap: .8rem; margin: .9rem 0 .8rem; color: var(--muted); font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; }
+.or-sep::before, .or-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }

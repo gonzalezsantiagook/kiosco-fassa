@@ -83,7 +83,10 @@ function vendOk() {
 
 function formCategoria(cats, medios) {
   return `<h3>Venta rápida</h3>
-  <p class="muted small-text">Elegí la categoría, escribí el importe y Enter. Ideal para ir cargando durante el día o el total de cada rubro al cerrar.</p>
+  <p class="muted small-text">Escaneá el producto, o elegí la categoría y escribí el importe.</p>
+  <div class="scan-quick"><label for="scanq"><i data-ic="scan"></i>Escanear producto <small class="muted">se registra solo, a su precio, y descuenta 1 del stock</small></label>
+    <div><input id="scanq" placeholder="Escaneá o buscá un producto…" autocomplete="off"></div></div>
+  <div class="or-sep"><span>o por categoría</span></div>
   <div class="cat-grid">${cats.map((c) => `<button type="button" class="cat-btn ${c.id === st.cat ? 'on' : ''}" data-cat="${c.id}" style="--c:${esc(c.color)}">${esc(c.nombre)}</button>`).join('')}</div>
   <form id="f-cat" class="stack">
     <label>Importe<input id="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" placeholder="$ 0" required autofocus></label>
@@ -101,7 +104,8 @@ function bindCategoria(el, ctx) {
     el.querySelector('#monto').focus();
   }));
   const monto = el.querySelector('#monto');
-  setTimeout(() => monto.focus(), 0);
+  productPicker(el.querySelector('#scanq'), (p) => { registrarEscaneo(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
+  setTimeout(() => { if (!document.querySelector('.scan-bg')) monto.focus(); }, 0);
   el.querySelector('#f-cat').onsubmit = async (e) => {
     e.preventDefault();
     const m = toNum(monto.value);
@@ -141,11 +145,36 @@ function sumarAlCarrito(p) {
 }
 
 // Lo usa el lector de código de barras desde cualquier pantalla.
+// En venta rápida registra la venta al instante (1 unidad a precio de venta, descuenta stock);
+// en venta por producto lo suma al carrito.
 export function escaneado(p, ctx) {
-  st.modo = 'producto'; st.fecha = hoy();
+  st.fecha = hoy();
+  if (st.modo === 'categoria') {
+    if (!location.hash.startsWith('#/ventas')) ctx.go('ventas');
+    return registrarEscaneo(p, ctx);
+  }
   sumarAlCarrito(p);
   toast(`${p.nombre} · ${money(p.precio)}`);
   if (location.hash.startsWith('#/ventas')) ctx.refresh(); else ctx.go('ventas');
+}
+
+let enCurso = Promise.resolve();
+function registrarEscaneo(p, ctx) {
+  // en fila: si escanean rápido dos productos, se guardan en orden y sin pisarse
+  const r = enCurso.then(async () => {
+    st.vend = st.vend || vendedorActual(st.fecha) || null;
+    if (!vendOk()) return null;
+    const precio = +p.precio;
+    if (!(precio > 0)) { toast(`${p.nombre} no tiene precio de venta. Cargalo en Stock.`, 'err'); return null; }
+    const [row] = await insert('ventas', { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio || store.ajustes.medios[0], monto: round2(precio),
+      producto_id: p.id, cantidad: 1, nota: p.nombre, vendedor: st.vend || null });
+    await moverStock([{ producto_id: p.id, cantidad: -1, precio_unit: precio, ref: row.id }], { tipo: 'venta', fecha: st.fecha, nota: 'Venta rápida (escaneo)' });
+    toast(`${p.nombre} · ${money(precio)} registrada ✓${+byId('productos', p.id)?.stock < 0 ? ' — ojo: stock en negativo' : ''}`);
+    if (location.hash.startsWith('#/ventas')) ctx.refresh();
+    return row;
+  }).catch((e) => { toast('No se pudo guardar: ' + (e.message || e), 'err'); return null; });
+  enCurso = r;
+  return r;
 }
 
 export async function codigoDesconocido(codigo, ctx) {
