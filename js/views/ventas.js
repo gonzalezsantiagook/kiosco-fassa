@@ -1,6 +1,7 @@
 import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
-import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2 } from '../ui.js';
-import { productPicker, medioChips } from '../components.js';
+import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2, modal } from '../ui.js';
+import { productPicker, medioChips, productoPorCodigo } from '../components.js';
+import { escanear } from '../scanner.js';
 import { nuevoDesdeCodigo } from './stock.js';
 
 const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null, ultimo: null };
@@ -225,4 +226,87 @@ function bindProducto(el, ctx) {
     toast(`Venta de ${money(tot)} registrada ✓`);
     ctx.refresh();
   });
+}
+
+// ---------------- Venta rápida desde el escáner ----------------
+// Se abre al escanear (pistolita o botón Escanear) un producto cargado, desde cualquier pantalla.
+let vrAgregar = null;
+export const ventaRapidaAbierta = () => vrAgregar;
+
+export function abrirVentaRapida(prod, ctx) {
+  if (vrAgregar) return vrAgregar(prod);
+  const medios = store.ajustes.medios;
+  if (!medios.includes(st.medio)) st.medio = medios[0];
+  const hoyStr = hoy();
+  let vend = (st.fecha === hoyStr && st.vend) || vendedorActual(hoyStr) || null;
+  const lines = [];
+  const vs = store.ajustes.vendedores || [];
+  const add = (p) => {
+    const l = lines.find((x) => x.id === p.id);
+    if (l) l.cant++; else lines.push({ id: p.id, cant: 1, precio: +p.precio || 0 });
+    draw?.(); return `✓ ${p.nombre}`;
+  };
+  let draw = null;
+  const { el, close } = modal({
+    title: 'Venta rápida',
+    body: `<div class="vr"><div class="vr-lines"></div>
+      <button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
+      ${vs.length ? `<div class="vend-field"><label>Vendió</label><div class="chips">${vs.map((v) => `<label class="chip vend"><input type="radio" name="vr-vend" value="${esc(v)}" ${v === vend ? 'checked' : ''}><span><i data-ic="user"></i>${esc(v)}</span></label>`).join('')}</div></div>` : ''}
+      <label>Forma de pago</label>${medioChips(medios, st.medio, 'vr-medio')}</div>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary big" id="vr-cobrar">Cobrar</button>',
+    onMount(m, cerrar) {
+      draw = () => {
+        const tot = lines.reduce((a, l) => a + l.cant * l.precio, 0);
+        m.querySelector('.vr-lines').innerHTML = lines.map((l, i) => {
+          const p = byId('productos', l.id);
+          const queda = +p.stock - l.cant;
+          return `<div class="vr-line">
+            <div class="vr-info"><b>${esc(p.nombre)}</b>
+              <small class="muted"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))} · <span class="${queda < 0 ? 'error' : ''}">stock ${num(p.stock)}</span></small></div>
+            <div class="vr-qty"><button type="button" class="icon-btn" data-menos="${i}">${'−'}</button><b>${num(l.cant)}</b><button type="button" class="icon-btn" data-mas="${i}">+</button></div>
+            <div class="vr-precio"><label>$ c/u<input type="number" inputmode="decimal" step="any" min="0" data-precio="${i}" value="${l.precio}" aria-label="Precio unitario"></label><b>${money(l.cant * l.precio)}</b></div>
+          </div>`;
+        }).join('');
+        m.querySelector('#vr-cobrar').textContent = `Cobrar ${money(tot)}`;
+        m.querySelectorAll('[data-mas]').forEach((b) => (b.onclick = () => { lines[+b.dataset.mas].cant++; draw(); }));
+        m.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const i = +b.dataset.menos; if (--lines[i].cant <= 0) lines.splice(i, 1); if (!lines.length) cerrar(); else draw(); }));
+        m.querySelectorAll('[data-precio]').forEach((inp) => (inp.onchange = () => { lines[+inp.dataset.precio].precio = toNum(inp.value); draw(); }));
+      };
+      m.querySelectorAll('input[name=vr-vend]').forEach((r) => (r.onchange = () => { vend = r.value; }));
+      m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
+      m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
+        const p = productoPorCodigo(code);
+        return p ? add(p) : `El código ${code} no está cargado`;
+      } });
+      m.querySelector('#vr-cobrar').onclick = (e) => busy(e.currentTarget, async () => {
+        const ok = lines.filter((l) => l.cant > 0 && byId('productos', l.id));
+        if (!ok.length) return;
+        if (vs.length && !vend) return toast('Elegí quién vendió', 'err');
+        if (vend) { setVendedor(vend); st.vend = vend; }
+        const rows = await insert('ventas', ok.map((l) => {
+          const p = byId('productos', l.id);
+          return { fecha: hoyStr, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: vend || null };
+        }));
+        await moverStock(ok.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
+          { tipo: 'venta', fecha: hoyStr, nota: 'Venta rápida (escáner)' });
+        if (ok.length === 1) st.ultimo = rows[0].id;
+        toast(`Venta de ${money(rows.reduce((a, r) => a + r.monto, 0))} registrada ✓`);
+        cerrar(); ctx.refresh();
+      });
+    },
+  });
+  vrAgregar = add;
+  // al cerrarse el modal (cobrar, cancelar o Escape) se libera
+  new MutationObserver((_, obs) => { if (!el.isConnected) { vrAgregar = null; obs.disconnect(); } }).observe(document.body, { childList: true });
+  add(prod);
+  setTimeout(() => el.querySelector('#vr-cobrar')?.focus(), 50); // Enter = cobrar (sirve con la pistolita)
+  return `✓ ${prod.nombre}`;
+}
+
+// Escaneo universal: producto cargado → venta rápida; no cargado → ofrecer alta en stock.
+export async function escaneoUniversal(code, ctx) {
+  const p = productoPorCodigo(code);
+  if (p) return abrirVentaRapida(p, ctx);
+  if (!(await confirmar(`El código ${code} no está cargado en el stock. ¿Querés cargarlo como producto nuevo?`, { ok: 'Cargar producto' }))) return;
+  nuevoDesdeCodigo(code, ctx);
 }

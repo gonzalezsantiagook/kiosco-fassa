@@ -11,6 +11,7 @@ import * as vencimientos from './views/vencimientos.js';
 import * as informes from './views/informes.js';
 import * as ajustes from './views/ajustes.js';
 import { pareceCodigo, productoPorCodigo } from './components.js';
+import { escanear, camaraDisponible } from './scanner.js';
 
 const ROUTES = {
   inicio: { title: 'Inicio', short: 'Inicio', icon: 'home', view: inicio },
@@ -77,15 +78,36 @@ document.addEventListener('keydown', (e) => {
   if (now - scanLast > 100 || !pareceCodigo(code) || !document.querySelector('.tabbar')) return;
   const a = document.activeElement;
   if (a?.dataset?.scan === 'picker' || a?.name === 'codigo') return; // ya lo maneja ese campo
-  if (document.querySelector('.modal-bg')) return;
+  if (document.querySelector('.scan-bg')) return;
+  const modales = document.querySelectorAll('.modal-bg');
+  const vr = ventas.ventaRapidaAbierta();
+  if (modales.length) {
+    // con la venta rápida abierta, cada escaneo suma ese producto
+    if (vr && modales.length === 1) {
+      e.preventDefault(); e.stopPropagation();
+      if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
+      const p = productoPorCodigo(code);
+      if (p) vr(p); else toast(`El código ${code} no está cargado`, 'err');
+    }
+    return;
+  }
   const esTexto = (a?.tagName === 'INPUT' && a.type !== 'number') || a?.tagName === 'TEXTAREA' || a?.isContentEditable;
   if (esTexto) return; // ej. buscador de Stock: el código queda escrito y filtra
   e.preventDefault(); e.stopPropagation();
   if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
-  const p = productoPorCodigo(code);
-  if (routeName() === 'stock') return stock.nuevoDesdeCodigo(code, ctx); // en Stock: ver ficha o dar de alta
-  if (p) ventas.escaneado(p, ctx); else ventas.codigoDesconocido(code, ctx);
+  manejarCodigo(code);
 }, true);
+
+// Qué hacer con un código leído (pistolita o botón Escanear):
+// · en Stock: abrir la ficha o el alta del producto
+// · en Ventas: lo que indique el modo (venta rápida al instante o carrito)
+// · en el resto: si está cargado abre la venta rápida; si no, ofrece cargarlo al stock
+function manejarCodigo(code) {
+  const r = routeName();
+  if (r === 'stock') return stock.nuevoDesdeCodigo(code, ctx);
+  if (r === 'ventas') { const p = productoPorCodigo(code); return p ? ventas.escaneado(p, ctx) : ventas.codigoDesconocido(code, ctx); }
+  return ventas.escaneoUniversal(code, ctx);
+}
 
 function renderShell() {
   const navLink = (k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].title}</span></a>`;
@@ -106,6 +128,7 @@ function renderShell() {
         <div class="top-title"><h1 id="page-title"></h1><span class="today">${fmtLargo(hoy())}</span></div>
       </header>
       <div id="view" class="view"></div>
+      ${camaraDisponible() ? `<button class="scan-fab" id="scan-fab" aria-label="Escanear código">${icon('scan')}<span>Escanear</span></button>` : ''}
     </main>
     <nav class="tabbar">
       ${TABS.map((k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].short}</span></a>`).join('')}
@@ -113,6 +136,7 @@ function renderShell() {
     </nav>
   </div>`;
   app.querySelectorAll('[data-reload]').forEach((b) => (b.onclick = async () => { await reload(); toast('Datos actualizados'); }));
+  app.querySelector('#scan-fab')?.addEventListener('click', () => escanear({ titulo: 'Escanear producto', onCode: manejarCodigo }));
   app.querySelectorAll('[data-logout]').forEach((b) => (b.onclick = logout));
   app.querySelector('[data-more]').onclick = () => {
     const extra = Object.keys(ROUTES).filter((k) => !TABS.includes(k));

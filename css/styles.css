@@ -442,3 +442,26 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .cod-info img { width: 54px; height: 54px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
 .cod-info div { display: grid; gap: .15rem; }
 .actions-row > .span-all { grid-column: 1 / -1; }
+
+/* Botón flotante Escanear */
+.scan-fab { position: fixed; right: 1rem; bottom: calc(var(--tab-h) + var(--safe-b) + 14px); z-index: 40; display: inline-flex; align-items: center; gap: .5rem; padding: .85rem 1.15rem; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font: inherit; font-weight: 500; font-size: 1rem; box-shadow: 0 10px 28px rgba(23,23,23,.28); cursor: pointer; }
+.scan-fab .ic { width: 22px; height: 22px; color: #fff; }
+.scan-fab:active { transform: scale(.97); }
+@media (min-width: 1024px) { .scan-fab { bottom: 1.5rem; right: 1.5rem; } }
+.view { padding-bottom: 150px; }
+
+/* Hoja de venta rápida (escáner) */
+.vr { display: grid; gap: .9rem; }
+.vr-lines { display: grid; }
+.vr-line { display: grid; grid-template-columns: 1fr auto; gap: .5rem .8rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid var(--line2); }
+.vr-info { display: grid; gap: .15rem; min-width: 0; }
+.vr-info b { font-size: 1.05rem; font-weight: 600; }
+.vr-qty { display: flex; align-items: center; gap: .3rem; }
+.vr-qty b { min-width: 1.8em; text-align: center; font-size: 1.1rem; }
+.vr-qty .icon-btn { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; font-size: 1.2rem; }
+.vr-precio { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: .8rem; }
+.vr-precio input { width: 8.5em; }
+.vr-precio b { font-size: 1.15rem; }
+.vr-mas { justify-self: start; }
+@media (max-width: 1023px) { #toasts { bottom: calc(var(--tab-h) + var(--safe-b) + 78px); } }
+.vr-precio label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .85rem; }
