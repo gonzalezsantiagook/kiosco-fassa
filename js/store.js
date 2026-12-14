@@ -143,6 +143,8 @@ export async function remove(t, ids) {
 }
 
 export async function saveAjustes(patch) {
+  // parte de lo último del servidor, así no pisa ajustes cambiados en otro dispositivo
+  try { const [r] = await db.getMany('ajustes', ['general']); if (r?.data) store.ajustes = { ...DEFAULT_AJUSTES, ...r.data }; } catch {}
   store.ajustes = { ...store.ajustes, ...patch };
   await upsert('ajustes', [{ id: 'general', data: store.ajustes, created_at: new Date().toISOString() }]);
 }

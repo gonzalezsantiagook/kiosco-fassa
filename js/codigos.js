@@ -4,11 +4,21 @@
 // · Un producto puede tener más de un código (separados por coma), por ejemplo
 //   cuando el fabricante cambia el envase o el pack trae otro código.
 // · Un código no puede estar en dos productos.
-import { all, productosActivos, refrescarCatalogo } from './store.js';
+import { all, productosActivos, refrescarCatalogo, store, saveAjustes } from './store.js';
 
 export const limpiarCodigo = (c) => String(c ?? '').trim().replace(/[\s.\-_]/g, '').toUpperCase();
 export const claveCodigo = (c) => { const l = limpiarCodigo(c); return /^\d+$/.test(l) ? l.replace(/^0+/, '') : l; };
 export const codigosDe = (p) => String(p?.codigo || '').split(/[,;/|]+/).map(limpiarCodigo).filter(Boolean);
+// Productos que no llevan código a propósito (hielo, sueltos, cargas): se venden a mano
+// y no aparecen en el aviso "sin código".
+export const noLlevaCodigo = (p) => (store.ajustes.sin_codigo || []).includes(p?.id);
+export const faltaCodigo = (p) => !codigosDe(p).length && !noLlevaCodigo(p);
+export async function marcarSinCodigo(id, si = true) {
+  const set = new Set(store.ajustes.sin_codigo || []);
+  if (si === set.has(id)) return;
+  si ? set.add(id) : set.delete(id);
+  await saveAjustes({ sin_codigo: [...set] });
+}
 export const unirCodigos = (lista) => [...new Set(lista.map(limpiarCodigo).filter(Boolean))].join(', ');
 
 /** Producto activo que tiene ese código (o null). */

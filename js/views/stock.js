@@ -2,7 +2,7 @@ import { all, store, byId, insert, upsert, update, actualizar, stockActual, refr
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
 import { productPicker } from '../components.js';
-import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo } from '../codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
 
@@ -18,8 +18,8 @@ export function render(el, ctx) {
   if (st.q) { const q = st.q.toLowerCase(); prods = prods.filter((p) => p.nombre.toLowerCase().includes(q) || (p.codigo || '').toLowerCase().includes(q)); }
   if (st.filtro === 'bajo') prods = prods.filter(stockBajo);
   if (st.filtro === 'sin') prods = prods.filter((p) => +p.stock <= 0);
-  if (st.filtro === 'sincod') prods = prods.filter((p) => !codigosDe(p).length);
-  const sinCodigo = base.filter((p) => !codigosDe(p).length).length;
+  if (st.filtro === 'sincod') prods = prods.filter(faltaCodigo);
+  const sinCodigo = base.filter(faltaCodigo).length;
   const repetidos = codigosRepetidos();
   const valCosto = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
   const valVenta = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
@@ -39,7 +39,7 @@ export function render(el, ctx) {
     <button class="btn ghost" id="csv"><i data-ic="download"></i>Exportar</button>
   </div>
   ${repetidos.length ? `<div class="notice danger"><i data-ic="alert"></i><span><b>Hay códigos repetidos.</b> ${repetidos.map((r) => `${esc(r.codigo)}: ${r.productos.map((p) => esc(p.nombre)).join(' y ')}`).join(' · ')}. Abrí uno de los productos y corregí el código.</span></div>` : ''}
-  ${sinCodigo && !st.archivados ? `<div class="notice"><i data-ic="scan"></i><span><b>${sinCodigo} producto${sinCodigo === 1 ? '' : 's'} sin código de barras.</b> Sin el código el escáner no los reconoce. Asignalos de corrido: aparece cada producto y lo escaneás.</span><button class="btn small primary" id="asignar-cod">Asignar códigos</button></div>` : ''}
+  ${sinCodigo && !st.archivados ? `<div class="notice"><i data-ic="scan"></i><span><b>${sinCodigo} producto${sinCodigo === 1 ? '' : 's'} sin código de barras.</b> Sin el código el escáner no los reconoce. Asignalos de corrido: aparece cada producto y lo escaneás. Si alguno no tiene código (hielo, sueltos), marcalo como <b>No lleva código</b> y deja de avisar.</span><button class="btn small primary" id="asignar-cod">Asignar códigos</button></div>` : ''}
   <section class="card">
     <div class="toolbar tight">
       <div class="picker-field"><input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">${botonCamara()}</div>
@@ -175,7 +175,7 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
 
 // Recorre los productos sin código para escanearlos uno por uno.
 function modalAsignarCodigos(ctx) {
-  const cola = productosActivos().filter((p) => !codigosDe(p).length)
+  const cola = productosActivos().filter(faltaCodigo)
     .sort((a, b) => catNombre(a.categoria_id).localeCompare(catNombre(b.categoria_id)) || a.nombre.localeCompare(b.nombre));
   let i = 0; let hechos = 0;
   modal({
@@ -192,7 +192,7 @@ function modalAsignarCodigos(ctx) {
           <div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(p.nombre)}</b><small class="muted">${money(p.precio)} · stock ${num(p.stock)}</small></div>
           <p class="small-text">Agarrá este producto y escaneá su código (o escribilo).</p>
           <div class="picker-field"><input id="ac" class="input-big" placeholder="Código de barras" autocomplete="off" data-scan="picker">${botonCamara()}</div>
-          <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn" id="saltar">Saltar</button></div>
+          <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn ghost" id="nolleva" title="Por ejemplo hielo o productos sueltos: se venden a mano y deja de avisar">No lleva código</button><button type="button" class="btn" id="saltar">Saltar</button></div>
         </div>`;
         const ac = box.querySelector('#ac');
         const guardar = async (code) => {
@@ -206,6 +206,7 @@ function modalAsignarCodigos(ctx) {
         ac.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); guardar(); } };
         box.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: p.nombre, onCode: guardar }));
         box.querySelector('#saltar').onclick = () => { i++; draw(); };
+        box.querySelector('#nolleva').onclick = () => busy(null, async () => { await marcarSinCodigo(p.id); toast(`${p.nombre}: se vende a mano, ya no avisa`); i++; draw(); });
         box.querySelector('#ant').onclick = () => { i = Math.max(0, i - 1); draw(); };
         setTimeout(() => ac.focus(), 40);
       };
@@ -253,6 +254,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
       <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" ${p._conCodigo ? 'required' : ''} placeholder="Si tiene más de uno, separalos con coma">${botonCamara('cod-cam')}</span></label>
+      ${p._conCodigo ? '' : `<label class="check span2"><input type="checkbox" name="sin_codigo" ${!nuevo && noLlevaCodigo(p) ? 'checked' : ''}> Este producto no lleva código de barras <small class="muted">(hielo, sueltos… se vende a mano y no aparece en el aviso)</small></label>`}
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
         <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ${p._info ? 'autofocus' : ''}></label>
@@ -325,6 +327,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           if (stockNuevo !== +p.stock) diff = round2(stockNuevo - (await stockActual([p.id])).get(p.id));
           if (diff) await moverStock([{ producto_id: p.id, cantidad: diff }], { tipo: 'ajuste', nota: 'Corrección desde ficha' });
         }
+        if (!p._conCodigo) await marcarSinCodigo(saved.id, !!d.sin_codigo && !row.codigo).catch(() => {});
         toast('Producto guardado ✓'); close();
         onSaved?.(byId('productos', saved.id));
         ctx.refresh();
