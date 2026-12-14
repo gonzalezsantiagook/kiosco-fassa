@@ -128,15 +128,20 @@ function renderShell() {
         <div class="top-title"><h1 id="page-title"></h1><span class="today">${fmtLargo(hoy())}</span></div>
       </header>
       <div id="view" class="view"></div>
-      ${camaraDisponible() ? `<button class="scan-fab" id="scan-fab" aria-label="Escanear código">${icon('scan')}<span>Escanear</span></button>` : ''}
+      <button class="scan-fab" data-scan-btn aria-label="Escanear código">${icon('scan')}<span>Escanear</span></button>
     </main>
     <nav class="tabbar">
-      ${TABS.map((k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].short}</span></a>`).join('')}
+      ${TABS.slice(0, 2).map((k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].short}</span></a>`).join('')}
+      <button class="tab-scan" data-scan-btn aria-label="Escanear código"><b>${icon('scan')}</b><span>Escanear</span></button>
+      ${TABS.slice(2).map((k) => `<a href="#/${k}" data-r="${k}">${icon(ROUTES[k].icon)}<span>${ROUTES[k].short}</span></a>`).join('')}
       <button data-more>${icon('more')}<span>Más</span></button>
     </nav>
   </div>`;
   app.querySelectorAll('[data-reload]').forEach((b) => (b.onclick = async () => { await reload(); toast('Datos actualizados'); }));
-  app.querySelector('#scan-fab')?.addEventListener('click', () => escanear({ titulo: 'Escanear producto', onCode: manejarCodigo }));
+  app.querySelectorAll('[data-scan-btn]').forEach((b) => (b.onclick = () => {
+    if (!camaraDisponible()) return toast('Este navegador no permite usar la cámara. Abrí el sistema en Chrome (Android) o Safari (iPhone).', 'err');
+    escanear({ titulo: 'Escanear producto', onCode: manejarCodigo });
+  }));
   app.querySelectorAll('[data-logout]').forEach((b) => (b.onclick = logout));
   app.querySelector('[data-more]').onclick = () => {
     const extra = Object.keys(ROUTES).filter((k) => !TABS.includes(k));

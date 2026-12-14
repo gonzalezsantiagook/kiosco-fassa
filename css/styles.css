@@ -465,3 +465,12 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .vr-mas { justify-self: start; }
 @media (max-width: 1023px) { #toasts { bottom: calc(var(--tab-h) + var(--safe-b) + 78px); } }
 .vr-precio label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .85rem; }
+
+/* Botón Escanear en el centro de la barra de abajo (celular) */
+.tabbar { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tabbar .tab-scan { color: var(--ink); overflow: visible; }
+.tabbar .tab-scan b { display: grid; place-items: center; width: 54px; height: 54px; margin-top: -24px; border-radius: 50%; background: var(--brand); color: #fff; box-shadow: 0 8px 20px rgba(214,57,43,.38); border: 4px solid var(--paper); }
+.tabbar .tab-scan b .ic { width: 25px; height: 25px; }
+.tabbar .tab-scan:active b { transform: scale(.94); }
+@media (max-width: 1023px) { .scan-fab { display: none; } #toasts { bottom: calc(var(--tab-h) + var(--safe-b) + 12px); } }
+.tabbar .tab-scan span { transform: translateY(-6px); }
