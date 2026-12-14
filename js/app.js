@@ -10,7 +10,8 @@ import * as pedidos from './views/pedidos.js';
 import * as vencimientos from './views/vencimientos.js';
 import * as informes from './views/informes.js';
 import * as ajustes from './views/ajustes.js';
-import { pareceCodigo, productoPorCodigo } from './components.js';
+import { pareceCodigo } from './components.js';
+import { productoPorCodigo, limpiarCodigo } from './codigos.js';
 import { escanear, camaraDisponible } from './scanner.js';
 
 const ROUTES = {
@@ -71,11 +72,12 @@ let scanBuf = '', scanLast = 0;
 document.addEventListener('keydown', (e) => {
   const now = performance.now();
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    scanBuf = (now - scanLast < 45 ? scanBuf : '') + e.key; scanLast = now; return;
+    // hasta 70 ms entre teclas: algunos lectores (y los Bluetooth) son más lentos
+    scanBuf = (now - scanLast < 70 ? scanBuf : '') + e.key; scanLast = now; return;
   }
-  if (e.key !== 'Enter') return;
-  const code = scanBuf; scanBuf = '';
-  if (now - scanLast > 100 || !pareceCodigo(code) || !document.querySelector('.tabbar')) return;
+  if (e.key !== 'Enter' && e.key !== 'Tab') return; // hay lectores que terminan con Tab
+  const code = limpiarCodigo(scanBuf); const largo = scanBuf.length; scanBuf = '';
+  if (now - scanLast > 150 || largo < 6 || !pareceCodigo(code) || !document.querySelector('.tabbar')) return;
   const a = document.activeElement;
   if (a?.dataset?.scan === 'picker' || a?.name === 'codigo') return; // ya lo maneja ese campo
   if (document.querySelector('.scan-bg')) return;

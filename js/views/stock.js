@@ -1,7 +1,8 @@
 import { all, store, byId, insert, upsert, update, moverStock, categoriasOrden, productosActivos, catNombre, catColor, provNombre,
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
-import { productPicker, productoPorCodigo } from '../components.js';
+import { productPicker } from '../components.js';
+import { productoPorCodigo, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
 
@@ -17,6 +18,9 @@ export function render(el, ctx) {
   if (st.q) { const q = st.q.toLowerCase(); prods = prods.filter((p) => p.nombre.toLowerCase().includes(q) || (p.codigo || '').toLowerCase().includes(q)); }
   if (st.filtro === 'bajo') prods = prods.filter(stockBajo);
   if (st.filtro === 'sin') prods = prods.filter((p) => +p.stock <= 0);
+  if (st.filtro === 'sincod') prods = prods.filter((p) => !codigosDe(p).length);
+  const sinCodigo = base.filter((p) => !codigosDe(p).length).length;
+  const repetidos = codigosRepetidos();
   const valCosto = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
   const valVenta = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
 
@@ -34,12 +38,14 @@ export function render(el, ctx) {
     <button class="btn" id="precios"><i data-ic="tag"></i>Actualizar precios</button>
     <button class="btn ghost" id="csv"><i data-ic="download"></i>Exportar</button>
   </div>
+  ${repetidos.length ? `<div class="notice danger"><i data-ic="alert"></i><span><b>Hay códigos repetidos.</b> ${repetidos.map((r) => `${esc(r.codigo)}: ${r.productos.map((p) => esc(p.nombre)).join(' y ')}`).join(' · ')}. Abrí uno de los productos y corregí el código.</span></div>` : ''}
+  ${sinCodigo && !st.archivados ? `<div class="notice"><i data-ic="scan"></i><span><b>${sinCodigo} producto${sinCodigo === 1 ? '' : 's'} sin código de barras.</b> Sin el código el escáner no los reconoce. Asignalos de corrido: aparece cada producto y lo escaneás.</span><button class="btn small primary" id="asignar-cod">Asignar códigos</button></div>` : ''}
   <section class="card">
     <div class="toolbar tight">
       <div class="picker-field"><input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">${botonCamara()}</div>
       <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
       <div class="seg">
-        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock']].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
+        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock'], ['sincod', `Sin código (${sinCodigo})`]].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
       </div>
       <label class="inline small-text"><input type="checkbox" id="arch" ${st.archivados ? 'checked' : ''}> Ver archivados</label>
     </div>
@@ -63,7 +69,7 @@ export function render(el, ctx) {
   el.querySelector('.toolbar .cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Buscar producto', onCode: async (code) => {
     const p = productoPorCodigo(code);
     if (p) return productoForm(p, ctx);
-    if (await confirmar(`El código ${code} no está cargado. ¿Crear el producto?`, { ok: 'Crear producto' })) nuevoDesdeCodigo(code, ctx);
+    nuevoDesdeCodigo(code, ctx);
   } }));
   const q = el.querySelector('#q');
   q.oninput = () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { ctx.refresh(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
@@ -72,6 +78,7 @@ export function render(el, ctx) {
   el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { st.filtro = b.dataset.f; ctx.refresh(); }));
   el.querySelector('#nuevo').onclick = () => productoForm(null, ctx);
   el.querySelector('#nuevo-cod').onclick = () => modalNuevoCodigo(ctx);
+  el.querySelector('#asignar-cod')?.addEventListener('click', () => modalAsignarCodigos(ctx));
   el.querySelector('#ingreso').onclick = () => abrirIngreso({}, ctx);
   el.querySelector('#precios').onclick = () => modalPrecios(ctx);
   el.querySelector('#csv').onclick = () => downloadCSV(`stock-${hoy()}.csv`, [
@@ -86,15 +93,125 @@ export function render(el, ctx) {
 // ---------------- Alta desde código de barras ----------------
 // Busca el código: si ya existe abre su ficha; si no, busca nombre y categoría
 // en la base pública y abre el alta para completar solo costo y % de ganancia.
+// onSaved(producto, 'nuevo' | 'asignado')
 export async function nuevoDesdeCodigo(code, ctx, onSaved) {
-  code = String(code || '').trim(); if (!code) return;
+  code = limpiarCodigo(code); if (!code) return;
   const existe = productoPorCodigo(code);
   if (existe) { toast(`Ya está cargado: ${existe.nombre}`); return productoForm(existe, ctx, onSaved); }
-  toast('Buscando el producto…');
-  const info = await infoPorCodigo(code);
-  const pre = { codigo: code, _conCodigo: true };
-  if (info) { pre.nombre = info.nombre; pre._info = info; if (info.categoria_id) pre.categoria_id = info.categoria_id; }
-  productoForm(null, ctx, onSaved, pre);
+  const arch = duenoDelCodigo(code);
+  if (arch) {
+    if (await confirmar(`El código ${code} es de "${arch.nombre}", que está archivado. ¿Reactivarlo?`, { ok: 'Reactivar' })) {
+      await busy(null, () => update('productos', arch.id, { activo: true }));
+      toast('Producto reactivado ✓'); ctx.refresh(); onSaved?.(byId('productos', arch.id), 'asignado');
+    }
+    return;
+  }
+  const infoP = infoPorCodigo(code); // en paralelo, mientras se elige
+  const nuevo = async () => {
+    toast('Buscando el producto…');
+    const info = await infoP;
+    const pre = { codigo: code, _conCodigo: true };
+    if (info) { pre.nombre = info.nombre; pre._info = info; if (info.categoria_id) pre.categoria_id = info.categoria_id; }
+    productoForm(null, ctx, (p) => onSaved?.(p, 'nuevo'), pre);
+  };
+  // Siempre se pregunta primero: evita cargar dos veces el mismo producto.
+  elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo);
+}
+
+const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'con', 'sin', 'en', 'x', 'y', 'sabor', 'original']);
+const palabras = (s) => normTxt(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !VACIAS.has(w));
+
+// "Este código no está asignado: ¿es uno de los productos ya cargados?"
+function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
+  let sugeridos = [];
+  modal({
+    title: 'Código sin asignar',
+    body: `<div class="stack">
+      <p class="cod-big"><i data-ic="scan"></i>${esc(code)}</p>
+      <p class="small-text">Este código no está en ningún producto. <b>Si el producto ya está cargado</b> (sin código), elegilo y le asignamos este código para siempre. Si no, cargalo como nuevo.</p>
+      <p class="muted small-text" id="cod-pub">Buscando qué producto es…</p>
+      <input id="bq" placeholder="Buscar el producto por nombre…" autocomplete="off" data-scan="picker">
+      <div class="asig-list" id="cands"></div>
+    </div>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="es-nuevo"><i data-ic="plus"></i>Es un producto nuevo</button>',
+    onMount(el, close) {
+      const cand = el.querySelector('#cands'); const bq = el.querySelector('#bq');
+      const draw = () => {
+        const q = palabras(bq.value);
+        let lista;
+        if (q.length) lista = productosActivos().filter((p) => q.every((w) => normTxt(p.nombre).includes(w))).slice(0, 8);
+        else lista = sugeridos;
+        cand.innerHTML = lista.length ? lista.map((p) => `<button type="button" class="asig-item" data-id="${p.id}">
+            <span><b>${esc(p.nombre)}</b><small class="muted">${esc(catNombre(p.categoria_id))} · ${money(p.precio)}${codigosDe(p).length ? ` · ya tiene ${esc(codigosDe(p).join(', '))}` : ' · sin código'}</small></span>
+            <span class="asig-go">Asignar</span></button>`).join('')
+          : `<p class="muted small-text">${q.length ? 'No hay productos con ese nombre.' : 'Escribí el nombre para buscarlo.'}</p>`;
+        cand.querySelectorAll('[data-id]').forEach((b) => (b.onclick = async () => {
+          const p = byId('productos', b.dataset.id);
+          const vc = validarCodigos(unirCodigos([...codigosDe(p), code]), p.id);
+          if (vc.error) return toast(vc.error, 'err');
+          await busy(b, () => update('productos', p.id, { codigo: vc.codigo }));
+          toast(`Código asignado a ${p.nombre} ✓`); close(); ctx.refresh();
+          onSaved?.(byId('productos', p.id), 'asignado');
+        }));
+      };
+      bq.oninput = draw; draw();
+      el.querySelector('#es-nuevo').onclick = () => { close(); nuevo(); };
+      infoP.then((info) => {
+        const pub = el.querySelector('#cod-pub'); if (!pub) return;
+        const sinCod = productosActivos().filter((p) => !codigosDe(p).length);
+        const ws = info ? palabras(info.nombre) : [];
+        if (info) pub.innerHTML = `Según la base pública es: <b>${esc(info.nombre)}</b>`;
+        else pub.textContent = 'No figura en la base pública. Buscalo por nombre si ya lo cargaste.';
+        sugeridos = ws.length ? sinCod.map((p) => ({ p, n: palabras(p.nombre).filter((w) => ws.some((x) => x.startsWith(w) || w.startsWith(x))).length }))
+          .filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 6).map((x) => x.p) : [];
+        if (!bq.value) draw();
+      });
+      setTimeout(() => bq.focus(), 60);
+    },
+  });
+}
+
+// Recorre los productos sin código para escanearlos uno por uno.
+function modalAsignarCodigos(ctx) {
+  const cola = productosActivos().filter((p) => !codigosDe(p).length)
+    .sort((a, b) => catNombre(a.categoria_id).localeCompare(catNombre(b.categoria_id)) || a.nombre.localeCompare(b.nombre));
+  let i = 0; let hechos = 0;
+  modal({
+    title: 'Asignar códigos de barras',
+    body: '<div id="asig"></div>',
+    footer: '<button class="btn ghost" data-close>Terminar</button>',
+    onMount(el, close) {
+      const box = el.querySelector('#asig');
+      const draw = () => {
+        if (i >= cola.length) { box.innerHTML = `<p class="cod-big"><i data-ic="check"></i>Listo</p><p class="small-text">Asignaste ${hechos} código${hechos === 1 ? '' : 's'}. Los productos que saltaste siguen en el filtro "Sin código".</p>`; return; }
+        const p = cola[i];
+        box.innerHTML = `<div class="stack">
+          <p class="muted small-text">${i + 1} de ${cola.length} · ${hechos} asignados</p>
+          <div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(p.nombre)}</b><small class="muted">${money(p.precio)} · stock ${num(p.stock)}</small></div>
+          <p class="small-text">Agarrá este producto y escaneá su código (o escribilo).</p>
+          <div class="picker-field"><input id="ac" class="input-big" placeholder="Código de barras" autocomplete="off" data-scan="picker">${botonCamara()}</div>
+          <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn" id="saltar">Saltar</button></div>
+        </div>`;
+        const ac = box.querySelector('#ac');
+        const guardar = async (code) => {
+          code = limpiarCodigo(code || ac.value); if (!code) return ac.focus();
+          const vc = validarCodigos(code, p.id);
+          if (vc.error) { toast(vc.error, 'err'); ac.select(); return; }
+          await busy(null, () => update('productos', p.id, { codigo: vc.codigo }));
+          hechos++; toast(`✓ ${p.nombre}`); i++; draw();
+        };
+        ac.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); guardar(); } };
+        box.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: p.nombre, onCode: guardar }));
+        box.querySelector('#saltar').onclick = () => { i++; draw(); };
+        box.querySelector('#ant').onclick = () => { i = Math.max(0, i - 1); draw(); };
+        setTimeout(() => ac.focus(), 40);
+      };
+      draw();
+      const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); ctx.refresh(); } });
+      obs.observe(document.body, { childList: true });
+    },
+  });
 }
 
 export function modalNuevoCodigo(ctx) {
@@ -133,7 +250,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required ${p._info ? '' : 'autofocus'} placeholder="Ej: Coca-Cola 500ml"></label>
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
-      <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" inputmode="numeric" ${p._conCodigo ? 'required' : ''}>${botonCamara('cod-cam')}</span></label>
+      <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" ${p._conCodigo ? 'required' : ''} placeholder="Si tiene más de uno, separalos con coma">${botonCamara('cod-cam')}</span></label>
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
         <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ${p._info ? 'autofocus' : ''}></label>
@@ -190,7 +307,9 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           controla_vencimiento: !!d.controla_vencimiento, notas: d.notas, activo: p.activo !== false,
         };
         if (p._conCodigo && !row.codigo) return toast('Falta el código de barras', 'err');
-        if (row.codigo && all('productos').some((x) => x.codigo === row.codigo && x.id !== p.id)) return toast('Ya existe un producto con ese código', 'err');
+        const vc = validarCodigos(row.codigo, p.id);
+        if (vc.error) return toast(vc.error, 'err');
+        row.codigo = vc.codigo;
         const stockNuevo = toNum(d.stock);
         let saved;
         if (nuevo) {

@@ -1,6 +1,7 @@
 // Carga rápida de productos: dictado por voz, texto libre o pegado desde Excel.
 import { all, store, byId, insert, upsert, moverStock, categoriasOrden, productosActivos, precioDesde, margenDesde } from '../store.js';
 import { esc, money, num, toNum, toast, busy, confirmar, icon } from '../ui.js';
+import { productoPorCodigo, duenoDelCodigo, codigosDe, unirCodigos, limpiarCodigo } from '../codigos.js';
 
 const st = { texto: '', filas: [], cat: null, prov: '', margen: null, grabando: false };
 
@@ -41,9 +42,11 @@ const NUM = '(\\d+(?:[.,]\\d+)*)(?![.,]?\\d)';
 // Interpreta una frase libre: "24 coca cola 500 ml a 1300", "alfajor jorgito, hay 40, costo 600, precio 1000"
 export function parseFrase(frase) {
   let t = ' ' + frase.replace(/\s+/g, ' ').trim() + ' ';
-  let cantidad = null; let costo = null; let precio = null; let cat = null;
+  let cantidad = null; let costo = null; let precio = null; let cat = null; let codigo = '';
 
   const quitar = (re, fn) => { t = t.replace(re, (...m) => { fn(m); return ' '; }); };
+  // código de barras: 8 a 14 dígitos seguidos (con o sin la palabra "código")
+  quitar(/(?:c[oó]digo(?:\s+de\s+barras)?\s*:?\s*)?(?<![\d.,])(\d{8,14})(?![\d.,])/i, (m) => { codigo = m[1]; });
   quitar(new RegExp(`categor[ií]a\\s+([a-záéíóúñ]+)`, 'i'), (m) => { cat = catPorNombre(m[1]); });
   quitar(new RegExp(`(?<=\\s)(?:precio(?:\\s+de\\s+venta)?|se\\s+vende(?:n)?(?:\\s+a)?|lo\\s+vendo\\s+a|venta)\\s*(?:a|en|de)?\\s*\\$?\\s*${NUM}(?:\\s*pesos)?`, 'i'), (m) => { precio = numAR(m[1]); });
   quitar(new RegExp(`(?<=\\s)(?:costo|cuesta|cuestan|pagu[eé]|lo\\s+compr[eé]\\s+a|compr[eé]\\s+a|sale|salen|a|\\$)\\s*\\$?\\s*${NUM}(?!\\s*${UNIDADES}\\b)(?:\\s*pesos)?(?:\\s+(?:cada\\s+uno|c\\/u|la\\s+unidad|por\\s+unidad))?`, 'i'), (m) => { costo = numAR(m[1]); });
@@ -54,17 +57,20 @@ export function parseFrase(frase) {
   let nombre = t.replace(/(^|\s)(pesos|de stock|unidades|que|cada uno)(?=\s|$)/gi, ' ').replace(/(?<!\d)[,;:]+|[,;:]+(?!\d)/g, ' ').replace(/\s+/g, ' ')
     .replace(/^\s*(?:(?:y\s+)?despu[eé]s|luego|y|de|el|la|los|las|un|una|tengo|tenemos|hay)\s+/i, '').replace(/^\s*(?:de|el|la|los|las|un|una)\s+/i, '').replace(/\s+(?:de|a|y|con|en|el|la)\s*$/i, '').trim();
   nombre = nombre.charAt(0).toUpperCase() + nombre.slice(1);
-  return { nombre, cantidad, costo, precio, cat };
+  return { nombre, cantidad, costo, precio, cat, codigo };
 }
 
 // Línea con columnas (Excel, CSV, "nombre; cantidad; costo")
 function parseColumnas(cols) {
   cols = cols.map((c) => c.trim()).filter((c, i) => c !== '' || i === 0);
-  const textos = []; const nums = [];
-  for (const c of cols) { const n = numAR(c); if (n != null && /^[\s$\d.,]+$/.test(c)) nums.push(n); else if (c) textos.push(c); }
+  const textos = []; const nums = []; let codigo = '';
+  for (const c of cols) {
+    if (!codigo && /^\s*\d{8,14}\s*$/.test(c)) { codigo = c.trim(); continue; } // columna de código de barras
+    const n = numAR(c); if (n != null && /^[\s$\d.,]+$/.test(c)) nums.push(n); else if (c) textos.push(c);
+  }
   const nombre = textos[0] || '';
   const cat = textos[1] ? catPorNombre(textos[1]) : null;
-  return { nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1), cantidad: nums[0] ?? null, costo: nums[1] ?? null, precio: nums[2] ?? null, cat };
+  return { nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1), cantidad: nums[0] ?? null, costo: nums[1] ?? null, precio: nums[2] ?? null, cat, codigo };
 }
 
 export function interpretar(texto) {
@@ -89,20 +95,20 @@ const normal = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/
 function armarFilas(items) {
   const margen = st.margen ?? store.ajustes.margen_defecto;
   return items.map((i) => {
-    const existe = productosActivos().find((p) => normal(p.nombre) === normal(i.nombre));
+    const existe = (i.codigo && productoPorCodigo(i.codigo)) || productosActivos().find((p) => normal(p.nombre) === normal(i.nombre));
     const costo = i.costo ?? (existe ? +existe.costo : 0);
     const precio = i.precio ?? (existe && i.costo == null ? +existe.precio : (costo ? precioDesde(costo, margen) : 0));
     return {
       nombre: i.nombre, cat: i.cat || (existe?.categoria_id) || catPorPistas(i.nombre) || st.cat,
-      cantidad: i.cantidad ?? 0, costo, precio, existeId: existe?.id || null,
+      cantidad: i.cantidad ?? 0, costo, precio, existeId: existe?.id || null, codigo: limpiarCodigo(i.codigo),
     };
   });
 }
 
 const PROMPT_IA = `Te paso un audio (o una lista) con los productos de mi kiosco. Devolveme SOLO una lista, un producto por línea, con este formato exacto, sin títulos ni explicaciones:
-Nombre del producto; Categoría; Cantidad; Costo unitario; Precio de venta
+Nombre del producto; Categoría; Cantidad; Costo unitario; Precio de venta; Código de barras
 Categorías posibles: ${'{CATS}'}.
-Si no se dice el precio de venta, dejalo vacío. Los números sin símbolos ni puntos de miles (ej: 1300).`;
+Si no se dice el precio de venta o el código de barras, dejalo vacío. Los números sin símbolos ni puntos de miles (ej: 1300).`;
 
 export function render(el, ctx) {
   const cats = categoriasOrden();
@@ -151,7 +157,7 @@ export function render(el, ctx) {
     <div class="preview-list">${st.filas.map((f, i) => `
       <div class="prev-row ${f.existeId ? 'existe' : ''}">
         <div class="prev-name"><input data-i="${i}" data-k="nombre" value="${esc(f.nombre)}">
-          ${f.existeId ? '<small class="badge info-b">ya existe · suma stock</small>' : ''}</div>
+          ${f.existeId ? '<small class="badge info-b">ya existe · suma stock</small>' : ''}${f.codigo ? `<small class="muted">código ${esc(f.codigo)}</small>` : ''}</div>
         <select data-i="${i}" data-k="cat">${cats.map((c) => `<option value="${c.id}" ${c.id === f.cat ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
         <label>Cant.<input type="number" step="any" data-i="${i}" data-k="cantidad" value="${f.cantidad}"></label>
         <label>Costo<input type="number" step="any" data-i="${i}" data-k="costo" value="${f.costo || ''}"></label>
@@ -200,8 +206,17 @@ export function render(el, ctx) {
     const filas = st.filas.filter((f) => f.nombre.trim());
     const margenDef = st.margen ?? store.ajustes.margen_defecto;
     const nuevas = filas.filter((f) => !f.existeId);
+    // un código no puede quedar en dos productos
+    const vistos = new Map();
+    for (const f of nuevas) {
+      if (!f.codigo) continue;
+      const d = duenoDelCodigo(f.codigo);
+      if (d) return toast(`El código ${f.codigo} ya es de "${d.nombre}". Corregilo en "${f.nombre}".`, 'err');
+      if (vistos.has(f.codigo)) return toast(`El código ${f.codigo} está en "${vistos.get(f.codigo)}" y en "${f.nombre}".`, 'err');
+      vistos.set(f.codigo, f.nombre);
+    }
     const creados = await insert('productos', nuevas.map((f) => ({
-      nombre: f.nombre.trim(), categoria_id: f.cat || null, proveedor_id: st.prov || null, codigo: '', unidad: 'u',
+      nombre: f.nombre.trim(), categoria_id: f.cat || null, proveedor_id: st.prov || null, codigo: f.codigo || '', unidad: 'u',
       costo: f.costo, margen: f.costo && f.precio ? margenDesde(f.costo, f.precio) : margenDef,
       precio: f.precio || precioDesde(f.costo, margenDef), stock: 0, stock_minimo: 0, stock_ideal: null,
       controla_vencimiento: false, activo: true, notas: '',
@@ -209,6 +224,14 @@ export function render(el, ctx) {
     const existentes = filas.filter((f) => f.existeId);
     const cambios = existentes.filter((f) => f.costo && f.costo !== +byId('productos', f.existeId).costo)
       .map((f) => ({ ...byId('productos', f.existeId), costo: f.costo, precio: f.precio || precioDesde(f.costo, byId('productos', f.existeId).margen) }));
+    // existentes sin código: se les guarda el código de la lista
+    for (const f of existentes) {
+      const p = byId('productos', f.existeId);
+      if (f.codigo && !codigosDe(p).length && !duenoDelCodigo(f.codigo, p.id)) {
+        const c = cambios.find((x) => x.id === p.id);
+        if (c) c.codigo = unirCodigos([f.codigo]); else cambios.push({ ...p, codigo: unirCodigos([f.codigo]) });
+      }
+    }
     if (cambios.length) await upsert('productos', cambios);
     const movs = [
       ...creados.map((p, i) => ({ producto_id: p.id, cantidad: nuevas[i].cantidad, tipo: 'inicial', nota: 'Carga rápida' })),

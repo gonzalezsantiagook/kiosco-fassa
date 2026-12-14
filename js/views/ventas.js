@@ -1,6 +1,7 @@
 import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2, modal } from '../ui.js';
-import { productPicker, medioChips, productoPorCodigo } from '../components.js';
+import { productPicker, medioChips } from '../components.js';
+import { productoPorCodigo } from '../codigos.js';
 import { escanear } from '../scanner.js';
 import { nuevoDesdeCodigo } from './stock.js';
 
@@ -200,7 +201,6 @@ function registrarEscaneo(p, ctx) {
 }
 
 export async function codigoDesconocido(codigo, ctx) {
-  if (!(await confirmar(`El código ${codigo} no está cargado. ¿Querés crear el producto ahora?`, { ok: 'Crear producto' }))) return;
   nuevoDesdeCodigo(codigo, ctx, (p) => { if (p) escaneado(p, ctx); });
 }
 
@@ -307,6 +307,6 @@ export function abrirVentaRapida(prod, ctx) {
 export async function escaneoUniversal(code, ctx) {
   const p = productoPorCodigo(code);
   if (p) return abrirVentaRapida(p, ctx);
-  if (!(await confirmar(`El código ${code} no está cargado en el stock. ¿Querés cargarlo como producto nuevo?`, { ok: 'Cargar producto' }))) return;
-  nuevoDesdeCodigo(code, ctx);
+  // no está: elegir un producto cargado sin código (y vender) o cargarlo nuevo al stock
+  nuevoDesdeCodigo(code, ctx, (prod, modo) => { if (prod && modo === 'asignado') abrirVentaRapida(prod, ctx); });
 }
