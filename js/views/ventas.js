@@ -1,9 +1,9 @@
 import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2 } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
-import { productoForm } from './stock.js';
+import { nuevoDesdeCodigo } from './stock.js';
 
-const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null };
+const st = { fecha: hoy(), modo: 'categoria', cat: null, medio: null, cart: [], vend: null, ultimo: null };
 
 export function render(el, ctx) {
   const medios = store.ajustes.medios;
@@ -81,11 +81,26 @@ function vendOk() {
   return true;
 }
 
+function ultimoEscaneado() {
+  const v = st.ultimo && byId('ventas', st.ultimo);
+  const p = v && byId('productos', v.producto_id);
+  if (!v || !p || v.fecha !== st.fecha) return '';
+  const stockBajo = +p.stock <= +(p.stock_minimo || 0);
+  return `<div class="ult-scan">
+    <div class="ult-main"><small class="muted">Último escaneado · ${hora(v.created_at)}</small>
+      <b>${esc(p.nombre)}</b>
+      <span class="muted small-text"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))}${p.codigo ? ` · ${esc(p.codigo)}` : ''}</span>
+      <span class="small-text">${esc(v.medio_pago)}${v.vendedor ? ` · ${esc(v.vendedor)}` : ''} · <span class="${stockBajo ? 'error' : 'muted'}">quedan ${num(p.stock)}</span></span></div>
+    <div class="ult-side"><b class="ult-precio">${money(v.monto)}</b><button type="button" class="link small-text" id="deshacer-ult">Deshacer</button></div>
+  </div>`;
+}
+
 function formCategoria(cats, medios) {
   return `<h3>Venta rápida</h3>
   <p class="muted small-text">Escaneá el producto, o elegí la categoría y escribí el importe.</p>
   <div class="scan-quick"><label for="scanq"><i data-ic="scan"></i>Escanear producto <small class="muted">se registra solo, a su precio, y descuenta 1 del stock</small></label>
     <div><input id="scanq" placeholder="Escaneá o buscá un producto…" autocomplete="off"></div></div>
+  ${ultimoEscaneado()}
   <div class="or-sep"><span>o por categoría</span></div>
   <div class="cat-grid">${cats.map((c) => `<button type="button" class="cat-btn ${c.id === st.cat ? 'on' : ''}" data-cat="${c.id}" style="--c:${esc(c.color)}">${esc(c.nombre)}</button>`).join('')}</div>
   <form id="f-cat" class="stack">
@@ -104,6 +119,11 @@ function bindCategoria(el, ctx) {
     el.querySelector('#monto').focus();
   }));
   const monto = el.querySelector('#monto');
+  el.querySelector('#deshacer-ult')?.addEventListener('click', async () => {
+    const v = byId('ventas', st.ultimo); if (!v) return;
+    await busy(null, async () => { await anularMovimientos(v.id); await remove('ventas', v.id); });
+    st.ultimo = null; toast('Venta deshecha, el stock volvió'); ctx.refresh();
+  });
   productPicker(el.querySelector('#scanq'), (p) => { registrarEscaneo(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
   setTimeout(() => { if (!document.querySelector('.scan-bg')) monto.focus(); }, 0);
   el.querySelector('#f-cat').onsubmit = async (e) => {
@@ -169,6 +189,7 @@ function registrarEscaneo(p, ctx) {
     const [row] = await insert('ventas', { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio || store.ajustes.medios[0], monto: round2(precio),
       producto_id: p.id, cantidad: 1, nota: p.nombre, vendedor: st.vend || null });
     await moverStock([{ producto_id: p.id, cantidad: -1, precio_unit: precio, ref: row.id }], { tipo: 'venta', fecha: st.fecha, nota: 'Venta rápida (escaneo)' });
+    st.ultimo = row.id;
     toast(`${p.nombre} · ${money(precio)} registrada ✓${+byId('productos', p.id)?.stock < 0 ? ' — ojo: stock en negativo' : ''}`);
     if (location.hash.startsWith('#/ventas')) ctx.refresh();
     return row;
@@ -179,7 +200,7 @@ function registrarEscaneo(p, ctx) {
 
 export async function codigoDesconocido(codigo, ctx) {
   if (!(await confirmar(`El código ${codigo} no está cargado. ¿Querés crear el producto ahora?`, { ok: 'Crear producto' }))) return;
-  productoForm(null, ctx, (p) => { if (p) escaneado(p, ctx); }, { codigo });
+  nuevoDesdeCodigo(codigo, ctx, (p) => { if (p) escaneado(p, ctx); });
 }
 
 function bindProducto(el, ctx) {

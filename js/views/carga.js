@@ -13,7 +13,7 @@ const PISTAS = [
   [/encendedor|pila|cuaderno|birome|l[aá]piz|carga sube|sube|recarga|preservativo|protector|forro|regalo|juguete|carbon|hielo/i, /vari/i],
 ];
 
-function catPorPistas(texto) {
+export function catPorPistas(texto) {
   const cats = categoriasOrden();
   for (const [re, catRe] of PISTAS) {
     if (re.test(texto)) { const c = cats.find((x) => catRe.test(x.nombre)); if (c) return c.id; }

@@ -83,6 +83,7 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopPropagation();
   if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
   const p = productoPorCodigo(code);
+  if (routeName() === 'stock') return stock.nuevoDesdeCodigo(code, ctx); // en Stock: ver ficha o dar de alta
   if (p) ventas.escaneado(p, ctx); else ventas.codigoDesconocido(code, ctx);
 }, true);
 

@@ -429,3 +429,15 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .scan-quick label small { font-weight: 400; }
 .or-sep { display: flex; align-items: center; gap: .8rem; margin: .9rem 0 .8rem; color: var(--muted); font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; }
 .or-sep::before, .or-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* Último producto escaneado en venta rápida */
+.ult-scan { display: flex; justify-content: space-between; gap: 1rem; align-items: center; margin-top: .6rem; padding: .85rem 1rem; border-radius: 16px; background: #eef8f1; border: 1px solid #cfe9d8; animation: pop .25s ease-out; }
+.ult-main { display: grid; gap: .15rem; min-width: 0; }
+.ult-main b { font-size: 1.05rem; font-weight: 600; }
+.ult-side { display: grid; justify-items: end; gap: .2rem; flex: none; }
+.ult-precio { font-size: 1.35rem; font-weight: 600; }
+@keyframes pop { from { transform: scale(.97); opacity: .4; } to { transform: none; opacity: 1; } }
+/* Datos encontrados por código */
+.cod-info { display: flex; gap: .8rem; align-items: center; padding: .7rem .9rem; border-radius: 14px; background: #eef8f1; border: 1px solid #cfe9d8; }
+.cod-info img { width: 54px; height: 54px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
+.cod-info div { display: grid; gap: .15rem; }

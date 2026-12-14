@@ -2,7 +2,8 @@ import { all, store, byId, insert, upsert, update, moverStock, categoriasOrden, 
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
 import { productPicker, productoPorCodigo } from '../components.js';
-import { escanear, botonCamara } from '../scanner.js';
+import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
+import { infoPorCodigo } from '../barcode-info.js';
 
 const st = { q: '', cat: 'todas', filtro: 'todos', archivados: false };
 
@@ -26,7 +27,8 @@ export function render(el, ctx) {
     <div class="kpi"><span>Mercadería a precio de venta</span><b>${money(valVenta)}</b><small>ganancia potencial ${money(valVenta - valCosto)}</small></div>
   </div>
   <div class="actions-row">
-    <button class="btn primary" id="nuevo"><i data-ic="plus"></i>Nuevo producto</button>
+    <button class="btn primary" id="nuevo-cod"><i data-ic="scan"></i>Nuevo con código</button>
+    <button class="btn" id="nuevo"><i data-ic="plus"></i>Nuevo producto</button>
     <a class="btn" href="#/carga"><i data-ic="mic"></i>Carga rápida</a>
     <button class="btn" id="ingreso"><i data-ic="inbox"></i>Ingreso de mercadería</button>
     <button class="btn" id="precios"><i data-ic="tag"></i>Actualizar precios</button>
@@ -61,7 +63,7 @@ export function render(el, ctx) {
   el.querySelector('.toolbar .cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Buscar producto', onCode: async (code) => {
     const p = productoPorCodigo(code);
     if (p) return productoForm(p, ctx);
-    if (await confirmar(`El código ${code} no está cargado. ¿Crear el producto?`, { ok: 'Crear producto' })) productoForm(null, ctx, null, { codigo: code });
+    if (await confirmar(`El código ${code} no está cargado. ¿Crear el producto?`, { ok: 'Crear producto' })) nuevoDesdeCodigo(code, ctx);
   } }));
   const q = el.querySelector('#q');
   q.oninput = () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { ctx.refresh(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
@@ -69,6 +71,7 @@ export function render(el, ctx) {
   el.querySelector('#arch').onchange = (e) => { st.archivados = e.target.checked; ctx.refresh(); };
   el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { st.filtro = b.dataset.f; ctx.refresh(); }));
   el.querySelector('#nuevo').onclick = () => productoForm(null, ctx);
+  el.querySelector('#nuevo-cod').onclick = () => modalNuevoCodigo(ctx);
   el.querySelector('#ingreso').onclick = () => abrirIngreso({}, ctx);
   el.querySelector('#precios').onclick = () => modalPrecios(ctx);
   el.querySelector('#csv').onclick = () => downloadCSV(`stock-${hoy()}.csv`, [
@@ -80,6 +83,37 @@ export function render(el, ctx) {
   el.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = () => modalHistorial(byId('productos', b.dataset.hist))));
 }
 
+// ---------------- Alta desde código de barras ----------------
+// Busca el código: si ya existe abre su ficha; si no, busca nombre y categoría
+// en la base pública y abre el alta para completar solo costo y % de ganancia.
+export async function nuevoDesdeCodigo(code, ctx, onSaved) {
+  code = String(code || '').trim(); if (!code) return;
+  const existe = productoPorCodigo(code);
+  if (existe) { toast(`Ya está cargado: ${existe.nombre}`); return productoForm(existe, ctx, onSaved); }
+  toast('Buscando el producto…');
+  const info = await infoPorCodigo(code);
+  const pre = { codigo: code };
+  if (info) { pre.nombre = info.nombre; pre._info = info; if (info.categoria_id) pre.categoria_id = info.categoria_id; }
+  productoForm(null, ctx, onSaved, pre);
+}
+
+function modalNuevoCodigo(ctx) {
+  modal({
+    title: 'Nuevo producto con código',
+    body: `<p class="muted small-text">Escaneá el código con la pistolita${camaraDisponible() ? ' o con la cámara' : ''}. Buscamos el nombre del producto y solo completás el costo y el % de ganancia.</p>
+      <div class="picker-field"><input id="cod" class="input-big" inputmode="numeric" placeholder="Código de barras" autofocus autocomplete="off">${botonCamara()}</div>`,
+    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Continuar</button>',
+    onMount(el, close) {
+      const inp = el.querySelector('#cod');
+      inp.dataset.scan = 'picker';
+      const seguir = (code) => { code = String(code || inp.value).trim(); if (!code) return inp.focus(); close(); nuevoDesdeCodigo(code, ctx); };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); seguir(); } };
+      el.querySelector('[data-save]').onclick = () => seguir();
+      el.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: seguir }));
+    },
+  });
+}
+
 // ---------------- Alta / edición de producto ----------------
 export function productoForm(p, ctx, onSaved, prefill = {}) {
   const nuevo = !p;
@@ -89,13 +123,15 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
   modal({
     title: nuevo ? 'Nuevo producto' : 'Editar producto', wide: true,
     body: `<form id="fp" class="form-grid">
-      <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required autofocus placeholder="Ej: Coca-Cola 500ml"></label>
+      ${p._info ? `<div class="span2 cod-info">${p._info.imagen ? `<img src="${esc(p._info.imagen)}" alt="" loading="lazy">` : ''}<div><b>Producto encontrado por el código</b><small class="muted">Revisá el nombre y la categoría, y completá costo y % de ganancia.</small></div></div>` : ''}
+      ${nuevo && p.codigo && !p._info ? `<p class="span2 info small-text">No encontramos este código en la base pública. Escribí el nombre una sola vez y queda guardado.</p>` : ''}
+      <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required ${p._info ? '' : 'autofocus'} placeholder="Ej: Coca-Cola 500ml"></label>
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
       <label>Código de barras <small class="muted">(opcional)</small><span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" inputmode="numeric">${botonCamara('cod-cam')}</span></label>
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
-        <label>Costo (lo que pagás)<input name="costo" type="number" step="any" min="0" value="${p.costo}" required></label>
+        <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ${p._info ? 'autofocus' : ''}></label>
         <label>% de ganancia<input name="margen" type="number" step="any" value="${p.margen}"></label>
         <label>Precio de venta<input name="precio" type="number" step="any" min="0" value="${p.precio}"></label>
         <p class="muted small-text span3" id="gan"></p>
@@ -109,7 +145,20 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
     footer: `${nuevo ? '' : `<button class="btn ghost danger-text" data-arch>${p.activo === false ? 'Reactivar' : 'Archivar'}</button>`}
       <button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>`,
     onMount(el, close) {
-      el.querySelector('.cod-cam')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: (code) => { el.querySelector('[name=codigo]').value = code; } }));
+      const completarDesdeCodigo = async (code) => {
+        el.querySelector('[name=codigo]').value = code;
+        const nom = el.querySelector('[name=nombre]');
+        if (!nuevo || nom.value.trim()) return;
+        nom.placeholder = 'Buscando el producto…';
+        const info = await infoPorCodigo(code);
+        nom.placeholder = 'Ej: Coca-Cola 500ml';
+        if (!info) return toast('No encontramos ese código: escribí el nombre');
+        nom.value = info.nombre;
+        if (info.categoria_id) el.querySelector('[name=categoria_id]').value = info.categoria_id;
+        toast('Producto encontrado ✓'); el.querySelector('[name=costo]').focus();
+      };
+      el.querySelector('.cod-cam')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: completarDesdeCodigo }));
+      el.querySelector('[name=codigo]').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.value.trim()) { e.preventDefault(); completarDesdeCodigo(e.target.value.trim()); } });
       const f = el.querySelector('#fp');
       const gan = () => {
         const c = toNum(f.costo.value); const pr = toNum(f.precio.value);
@@ -280,7 +329,7 @@ export function abrirIngreso(prefill = {}, ctx) {
         el.querySelectorAll('#lines [data-rm]').forEach((b) => (b.onclick = () => { lines.splice(+b.dataset.rm, 1); drawLines(); }));
       };
       const add = (p) => { const l = lines.find((x) => x.id === p.id); if (l) l.cant++; else lines.push({ id: p.id, cant: 1, costo: +p.costo, venc: '' }); drawLines(); };
-      productPicker(el.querySelector('#buscar'), add, (codigo) => productoForm(null, { refresh: () => {} }, add, { codigo }));
+      productPicker(el.querySelector('#buscar'), add, (codigo) => nuevoDesdeCodigo(codigo, { refresh: () => {} }, add));
       el.querySelector('#crear').onclick = () => productoForm(null, { refresh: () => {} }, add);
       el.querySelector('#pago').onchange = (e) => { el.querySelector('#medio-wrap').hidden = !e.target.checked; };
       drawLines();
