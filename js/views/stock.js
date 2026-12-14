@@ -1,7 +1,8 @@
 import { all, store, byId, insert, upsert, update, moverStock, categoriasOrden, productosActivos, catNombre, catColor, provNombre,
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
-import { productPicker } from '../components.js';
+import { productPicker, productoPorCodigo } from '../components.js';
+import { escanear, botonCamara } from '../scanner.js';
 
 const st = { q: '', cat: 'todas', filtro: 'todos', archivados: false };
 
@@ -33,7 +34,7 @@ export function render(el, ctx) {
   </div>
   <section class="card">
     <div class="toolbar tight">
-      <input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">
+      <div class="picker-field"><input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">${botonCamara()}</div>
       <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
       <div class="seg">
         ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock']].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
@@ -57,6 +58,11 @@ export function render(el, ctx) {
       </tbody></table></div>
   </section>`;
 
+  el.querySelector('.toolbar .cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Buscar producto', onCode: async (code) => {
+    const p = productoPorCodigo(code);
+    if (p) return productoForm(p, ctx);
+    if (await confirmar(`El código ${code} no está cargado. ¿Crear el producto?`, { ok: 'Crear producto' })) productoForm(null, ctx, null, { codigo: code });
+  } }));
   const q = el.querySelector('#q');
   q.oninput = () => { st.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { ctx.refresh(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
   el.querySelector('#cat').onchange = (e) => { st.cat = e.target.value; ctx.refresh(); };
@@ -86,7 +92,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required autofocus placeholder="Ej: Coca-Cola 500ml"></label>
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
-      <label>Código de barras <small class="muted">(opcional)</small><input name="codigo" value="${esc(p.codigo)}"></label>
+      <label>Código de barras <small class="muted">(opcional)</small><span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" inputmode="numeric">${botonCamara('cod-cam')}</span></label>
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
         <label>Costo (lo que pagás)<input name="costo" type="number" step="any" min="0" value="${p.costo}" required></label>
@@ -103,6 +109,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
     footer: `${nuevo ? '' : `<button class="btn ghost danger-text" data-arch>${p.activo === false ? 'Reactivar' : 'Archivar'}</button>`}
       <button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>`,
     onMount(el, close) {
+      el.querySelector('.cod-cam')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: (code) => { el.querySelector('[name=codigo]').value = code; } }));
       const f = el.querySelector('#fp');
       const gan = () => {
         const c = toNum(f.costo.value); const pr = toNum(f.precio.value);

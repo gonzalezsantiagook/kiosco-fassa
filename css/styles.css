@@ -388,3 +388,36 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
   .cat-grid { gap: .4rem; margin-bottom: .8rem; }
   .cat-btn { min-height: 48px; padding: .55rem .6rem .55rem .9rem; font-size: .92rem; }
 }
+
+/* ---------- Buscador con cámara y lector ---------- */
+.picker-field { position: relative; display: flex; gap: .45rem; align-items: stretch; flex: 1 1 220px; min-width: 0; }
+.picker-field > input { flex: 1; min-width: 0; }
+.btn.cam-btn { flex: none; padding: 0 .85rem; min-height: 0; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.btn.cam-btn .ic { width: 22px; height: 22px; margin: 0; }
+.scan-bg { position: fixed; inset: 0; z-index: 200; background: #000; display: flex; flex-direction: column; color: #fff; }
+.scan-top { display: flex; align-items: center; justify-content: space-between; padding: .8rem 1rem; padding-top: max(.8rem, env(safe-area-inset-top)); font-size: 1.05rem; }
+.scan-x { background: rgba(255,255,255,.14); border: 0; color: #fff; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.scan-view { position: relative; flex: 1; overflow: hidden; }
+.scan-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; left: 50%; top: 50%; width: min(78vw, 420px); height: min(34vw, 190px); transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); transition: border-color .15s; }
+.scan-frame i { position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: var(--brand); box-shadow: 0 0 12px var(--brand); animation: scanline 1.6s ease-in-out infinite; }
+@keyframes scanline { 0%,100% { transform: translateY(-38px); } 50% { transform: translateY(38px); } }
+.scan-bg.hit .scan-frame { border-color: #3ecf6e; }
+.scan-bottom { padding: 1rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); display: grid; gap: .8rem; text-align: center; }
+.scan-msg { margin: 0; font-size: 1.05rem; min-height: 1.5em; }
+.scan-msg.err { color: #ffb4a9; }
+.scan-bottom .btn { width: 100%; }
+
+/* Carrito en celular: filas tipo tarjeta, sin scroll horizontal */
+@media (max-width: 719px) {
+  .table.cart thead { display: none; }
+  .table.cart, .table.cart tbody { display: block; width: 100%; }
+  .table.cart tr { display: grid; grid-template-columns: 1fr auto auto; gap: .45rem .6rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--line2); }
+  .table.cart td { padding: 0; border: 0; }
+  .table.cart td:nth-child(1) { grid-column: 1 / 3; font-weight: 500; }
+  .table.cart td:nth-child(5) { grid-column: 3; grid-row: 1; justify-self: end; }
+  .table.cart td:nth-child(2) { grid-column: 1; }
+  .table.cart td:nth-child(4) { font-weight: 600; }
+  .table.cart td:nth-child(2)::before { content: "Cant."; color: var(--muted); font-size: .8rem; margin-right: .4rem; }
+  .table.cart td:nth-child(3)::before { content: "$"; color: var(--muted); font-size: .8rem; margin-right: .3rem; }
+}

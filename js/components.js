@@ -1,6 +1,7 @@
 // Componentes reutilizables.
 import { esc, money, num } from './ui.js';
 import { productosActivos, catNombre } from './store.js';
+import { escanear, camaraDisponible } from './scanner.js';
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -23,8 +24,24 @@ export const productoPorCodigo = (c) => productosActivos().find((p) => p.codigo 
 export function productPicker(input, onPick, onUnknown) {
   const wrap = document.createElement('div');
   wrap.className = 'picker-list';
-  input.parentNode.style.position = 'relative';
-  input.after(wrap);
+  const field = document.createElement('div');
+  field.className = 'picker-field';
+  input.replaceWith(field); field.append(input);
+  if (camaraDisponible()) {
+    const cam = document.createElement('button');
+    cam.type = 'button'; cam.className = 'btn ghost cam-btn'; cam.title = 'Escanear con la cámara';
+    cam.innerHTML = '<i data-ic="scan"></i>';
+    cam.onclick = () => {
+      const cerrar = escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
+        const p = productoPorCodigo(code);
+        if (p) { onPick(p); return `✓ ${p.nombre}`; }
+        if (onUnknown) { cerrar(); onUnknown(code); return; }
+        return `El código ${code} no está cargado`;
+      } });
+    };
+    field.append(cam);
+  }
+  field.append(wrap);
   input.setAttribute('autocomplete', 'off');
   input.dataset.scan = 'picker'; // el lector global no intercepta este campo
   let results = []; let sel = 0;

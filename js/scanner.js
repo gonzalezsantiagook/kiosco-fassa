@@ -1,0 +1,106 @@
+// Lector de códigos de barras con la cámara del celular.
+// Usa el detector nativo del navegador si existe (Android/Chrome) y si no,
+// uno incluido en la app (ZXing en WebAssembly, en js/vendor) para iPhone.
+import { esc, toast, icon } from './ui.js';
+
+const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
+let detectorP = null;
+
+export const camaraDisponible = () => !!navigator.mediaDevices?.getUserMedia;
+
+async function crearDetector() {
+  if ('BarcodeDetector' in window) {
+    try {
+      const sop = await window.BarcodeDetector.getSupportedFormats();
+      if (sop.includes('ean_13')) return new window.BarcodeDetector({ formats: FORMATOS.filter((f) => sop.includes(f)) });
+    } catch {}
+  }
+  const m = await import('./vendor/barcode-detector.js');
+  m.n({ locateFile: (path) => new URL('./vendor/' + path, import.meta.url).href }); // setZXingModuleOverrides
+  return new m.t({ formats: FORMATOS });
+}
+const detector = () => (detectorP ||= crearDetector().catch((e) => { detectorP = null; throw e; }));
+
+let audio;
+function beep() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(); const g = audio.createGain();
+    o.frequency.value = 1350; g.gain.value = 0.08; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + 0.09);
+  } catch {}
+  navigator.vibrate?.(60);
+}
+
+/**
+ * Abre la cámara y llama a onCode(codigo) por cada código leído.
+ * continuo=true: sigue escaneando (ej. varios productos al carrito) hasta tocar "Listo".
+ * onCode puede devolver un texto para mostrar abajo (ej. "Coca 500 · $1.200").
+ * Devuelve una función para cerrar.
+ */
+export function escanear({ titulo = 'Escanear código', continuo = false, onCode }) {
+  const bg = document.createElement('div');
+  bg.className = 'scan-bg';
+  bg.innerHTML = `<div class="scan-top"><b>${esc(titulo)}</b><button class="scan-x" aria-label="Cerrar">${icon('close')}</button></div>
+    <div class="scan-view"><video playsinline muted autoplay></video><div class="scan-frame"><i></i></div></div>
+    <div class="scan-bottom"><p class="scan-msg">Apuntá al código de barras</p>
+      ${continuo ? '<button class="btn primary big scan-ok">Listo</button>' : ''}</div>`;
+  document.body.append(bg);
+  const video = bg.querySelector('video'); const msg = bg.querySelector('.scan-msg');
+  let stream = null; let vivo = true; let ultimo = ''; let ultimoT = 0; let timer = null;
+
+  const cerrar = () => {
+    vivo = false; clearTimeout(timer);
+    stream?.getTracks().forEach((t) => t.stop());
+    bg.remove(); document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
+  document.addEventListener('keydown', onKey, true);
+  bg.querySelector('.scan-x').onclick = cerrar;
+  bg.querySelector('.scan-ok')?.addEventListener('click', cerrar);
+
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (!vivo) return stream.getTracks().forEach((t) => t.stop());
+      video.srcObject = stream; await video.play().catch(() => {});
+      const track = stream.getVideoTracks()[0];
+      try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch {}
+    } catch (e) {
+      msg.innerHTML = e?.name === 'NotAllowedError'
+        ? 'No hay permiso para usar la cámara. Habilitalo en la configuración del navegador para este sitio.'
+        : 'No se pudo abrir la cámara.';
+      msg.classList.add('err'); return;
+    }
+    let det;
+    try { det = await detector(); } catch { msg.textContent = 'No se pudo cargar el lector. Revisá la conexión.'; msg.classList.add('err'); return; }
+    const loop = async () => {
+      if (!vivo) return;
+      try {
+        if (video.readyState >= 2) {
+          const res = await det.detect(video);
+          const code = res?.[0]?.rawValue?.trim();
+          const now = Date.now();
+          // El mismo código vuelve a contar solo si salió de cámara un momento (evita sumar de más).
+          const repetido = code === ultimo && now - ultimoT < 900;
+          if (code === ultimo) ultimoT = now;
+          if (code && vivo && !repetido) {
+            ultimo = code; ultimoT = now; beep();
+            bg.classList.add('hit'); setTimeout(() => bg.classList.remove('hit'), 250);
+            if (!continuo) { cerrar(); onCode(code); return; }
+            const r = await onCode(code);
+            msg.textContent = r || code;
+          }
+        }
+      } catch {}
+      timer = setTimeout(loop, 120);
+    };
+    loop();
+  })().catch(() => toast('Error con la cámara', 'err'));
+  return cerrar;
+}
+
+// Botón de cámara para poner al lado de un campo.
+export function botonCamara(extraClass = '') {
+  return camaraDisponible() ? `<button type="button" class="btn ghost cam-btn ${extraClass}" title="Escanear con la cámara" aria-label="Escanear con la cámara">${icon('scan')}</button>` : '';
+}

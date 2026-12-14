@@ -119,7 +119,7 @@ function formProducto(medios) {
   const total = st.cart.reduce((a, l) => a + l.cant * l.precio, 0);
   return `<h3>Venta por producto</h3>
   <p class="muted small-text">Buscá por nombre o escaneá el código de barras. Se descuenta del stock automáticamente.</p>
-  <div><input id="buscar" placeholder="Buscar producto o escanear código…" class="input-big" autofocus></div>
+  <div><input id="buscar" placeholder="Buscar o escanear…" class="input-big" autofocus></div>
   ${st.cart.length ? `<table class="table compact cart"><thead><tr><th>Producto</th><th>Cant.</th><th class="r">Precio</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
     ${st.cart.map((l, i) => {
       const p = byId('productos', l.id);
@@ -155,7 +155,7 @@ export async function codigoDesconocido(codigo, ctx) {
 
 function bindProducto(el, ctx) {
   const input = el.querySelector('#buscar');
-  setTimeout(() => input.focus(), 0);
+  setTimeout(() => { if (!document.querySelector('.scan-bg')) input.focus(); }, 0);
   productPicker(input, (p) => { sumarAlCarrito(p); ctx.refresh(); }, (codigo) => codigoDesconocido(codigo, ctx));
   el.querySelectorAll('[data-qty]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.qty].cant = toNum(i.value); ctx.refresh(); }));
   el.querySelectorAll('[data-precio]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.precio].precio = toNum(i.value); ctx.refresh(); }));
