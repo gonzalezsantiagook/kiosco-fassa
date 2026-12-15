@@ -5,6 +5,7 @@ import { productPicker } from '../components.js';
 import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo, codigoDudoso, productoDudoso, marcarVerificado, digitoOk, claveCodigo, desverificar } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
+import { catPorPistas } from './carga.js';
 
 const st = { q: '', cat: 'todas', filtro: 'todos', archivados: false };
 
@@ -210,6 +211,20 @@ async function validarOMover(texto, destino, nombreDestino = destino?.nombre) {
     }
   }
   return null;
+}
+
+// Categoría probable para un producto nuevo: por palabras clave, o la de los productos cargados con nombre parecido.
+function catSugerida(nombre) {
+  const ws = palabras(nombre); if (!ws.length) return null;
+  const porPista = catPorPistas(nombre); if (porPista) return porPista;
+  const votos = new Map();
+  for (const p of productosActivos()) {
+    const pw = new Set(palabras(p.nombre));
+    let pts = 0; for (const [i, w] of ws.entries()) if (pw.has(w)) pts += i === 0 ? 2 : 1; // la primera palabra (marca) pesa más
+    if (pts && p.categoria_id) votos.set(p.categoria_id, (votos.get(p.categoria_id) || 0) + pts);
+  }
+  const [mejor] = [...votos].sort((a, b) => b[1] - a[1]);
+  return mejor && mejor[1] >= 2 ? mejor[0] : null;
 }
 
 // ¿Dos nombres dicen lo mismo? (mismas palabras, sin importar orden ni terminación: "Elvive acondicionador" = "Acondicionar elvive")
@@ -419,7 +434,7 @@ export function modalNuevoCodigo(ctx) {
 // ---------------- Alta / edición de producto ----------------
 export function productoForm(p, ctx, onSaved, prefill = {}) {
   const nuevo = !p;
-  p = p || { nombre: '', categoria_id: categoriasOrden()[0]?.id, proveedor_id: '', codigo: '', unidad: 'u', costo: '', margen: store.ajustes.margen_defecto,
+  p = p || { nombre: '', categoria_id: '', proveedor_id: '', codigo: '', unidad: 'u', costo: '', margen: store.ajustes.margen_defecto,
     precio: '', stock: 0, stock_minimo: 5, stock_ideal: '', controla_vencimiento: false, activo: true, notas: '', ...prefill };
   const opt = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   modal({
@@ -428,7 +443,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       ${p._info ? `<div class="span2 cod-info">${p._info.imagen ? `<img src="${esc(p._info.imagen)}" alt="" loading="lazy">` : ''}<div><b>Producto encontrado por el código</b><small class="muted">Revisá el nombre y la categoría, y completá costo y % de ganancia.</small></div></div>` : ''}
       ${nuevo && p.codigo && !p._info ? `<p class="span2 info small-text">No encontramos este código en la base pública. Escribí el nombre una sola vez y queda guardado.</p>` : ''}
       <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required  placeholder="Ej: Coca-Cola 500ml"></label>
-      <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
+      <label>Categoría<select name="categoria_id" required>${opt(categoriasOrden(), p.categoria_id, '— Elegí la categoría —')}</select><small class="muted" id="cat-sug"></small></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
       <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" ${p._conCodigo ? 'required' : ''} placeholder="Si tiene más de uno, separalos con coma">${botonCamara('cod-cam')}</span></label>
       ${p._conCodigo ? '' : `<label class="check span2"><input type="checkbox" name="sin_codigo" ${!nuevo && noLlevaCodigo(p) ? 'checked' : ''}> Este producto no lleva código de barras <small class="muted">(hielo, sueltos… se vende a mano y no aparece en el aviso)</small></label>`}
@@ -457,7 +472,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
         nom.placeholder = 'Ej: Coca-Cola 500ml';
         if (!info) return toast('No encontramos ese código: escribí el nombre');
         nom.value = info.nombre;
-        if (info.categoria_id) el.querySelector('[name=categoria_id]').value = info.categoria_id;
+        sugerirCat(info.categoria_id);
         toast('Producto encontrado ✓');
       };
       el.querySelector('.cod-cam')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: completarDesdeCodigo }));
@@ -469,6 +484,18 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
       };
       const fromMargen = () => { if (f.costo.value !== '') f.precio.value = precioDesde(f.costo.value, f.margen.value); gan(); };
       f.costo.oninput = fromMargen; f.margen.oninput = fromMargen;
+      // Categoría: nunca viene una por defecto. Se sugiere por el nombre (o la base pública) y se marca para revisarla.
+      const sug = el.querySelector('#cat-sug');
+      let catAuto = nuevo && !p.categoria_id;
+      if (nuevo && p.categoria_id) sug.textContent = 'Sugerida por el código: revisala';
+      function sugerirCat(id) {
+        if (!catAuto && f.categoria_id.value) return;
+        id = id || catSugerida(f.nombre.value);
+        if (!id) { if (catAuto) { f.categoria_id.value = ''; sug.textContent = ''; } return; }
+        f.categoria_id.value = id; catAuto = true; sug.textContent = 'Sugerida por el nombre: revisala';
+      }
+      f.categoria_id.addEventListener('change', () => { catAuto = false; sug.textContent = ''; });
+      if (nuevo) { f.nombre.addEventListener('input', () => { clearTimeout(f._cs); f._cs = setTimeout(() => sugerirCat(), 350); }); if (!p.categoria_id && p.nombre) sugerirCat(); }
       f.precio.oninput = () => { f.margen.value = margenDesde(f.costo.value, f.precio.value); gan(); };
       if (nuevo) fromMargen(); else gan();
       el.querySelector('[data-arch]')?.addEventListener('click', async () => {

@@ -12,7 +12,7 @@ export function render(el, ctx) {
   const medios = mediosVenta();
   if (!medios.includes(st.medio)) st.medio = medios[0];
   const cats = categoriasOrden();
-  if (!cats.find((c) => c.id === st.cat)) st.cat = cats[0]?.id;
+  if (!cats.find((c) => c.id === st.cat)) st.cat = null; // nunca una por defecto: se elige
 
   const ventas = all('ventas').filter((v) => v.fecha === st.fecha).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const total = ventas.reduce((a, v) => a + +v.monto, 0);
@@ -168,12 +168,13 @@ function bindCategoria(el, ctx) {
   el.querySelector('#f-cat').onsubmit = async (e) => {
     e.preventDefault();
     const m = toNum(monto.value);
+    if (!st.cat) return toast('Tocá la categoría de la venta', 'err');
     if (m <= 0) return toast('Ingresá un importe', 'err');
     if (!vendOk() || !await fiadoOk(m)) return;
     await busy(e.target.querySelector('button[type=submit]'), async () => {
       const rows = await insert('ventas', { fecha: st.fecha, categoria_id: st.cat, medio_pago: st.medio, monto: m, nota: el.querySelector('#nota').value.trim(), vendedor: st.vend || null });
       const fq = await anotarSiFiado(rows, st.vend);
-      toast(`${money(m)} en ${catNombre(st.cat)}${fq} ✓`);
+      toast(`${money(m)} en ${catNombre(st.cat)}${fq} ✓`); st.cat = null;
       ctx.refresh();
     });
   };
@@ -275,7 +276,7 @@ function abrirCarrito({ prod = null, ctx, editar = null }) {
   // al editar, el stock que "devuelve" la venta original cuenta como disponible
   const devuelve = new Map(); for (const v of editar || []) if (v.producto_id) devuelve.set(v.producto_id, (devuelve.get(v.producto_id) || 0) + (+v.cantidad || 0));
   const vs = store.ajustes.vendedores || [];
-  const cats = categoriasOrden(); let catSel = cats[0]?.id;
+  const cats = categoriasOrden(); let catSel = null;
   let draw = null;
   const add = (p) => {
     const l = lines.find((x) => x.id === p.id);
@@ -287,8 +288,9 @@ function abrirCarrito({ prod = null, ctx, editar = null }) {
   };
   const { el } = modal({
     title: editar ? `Editar venta · ${hora(base.created_at)}` : 'Venta rápida',
-    body: `<div class="vr"><div class="vr-lines"></div><div class="vr-total"></div>
-      <div class="row-wrap"><button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
+    wide: true,
+    body: `<div class="vr"><div class="vr-izq"><div class="vr-lines"></div><div class="vr-total"></div></div>
+      <div class="vr-der"><div class="row-wrap"><button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
         <button type="button" class="btn ghost" id="vr-manual-btn"><i data-ic="plus"></i>Agregar a mano</button></div>
       <div class="vr-manual" hidden>
         <label>Buscar producto por nombre</label><input id="vr-buscar" placeholder="Ej: alfajor, coca…" autocomplete="off">
@@ -299,9 +301,10 @@ function abrirCarrito({ prod = null, ctx, editar = null }) {
       </div>
       ${vs.length ? `<div class="vend-field"><label>Vendió</label><div class="chips">${vs.map((v) => `<label class="chip vend"><input type="radio" name="vr-vend" value="${esc(v)}" ${v === vend ? 'checked' : ''}><span><i data-ic="user"></i>${esc(v)}</span></label>`).join('')}</div></div>` : ''}
       <label>Forma de pago</label>${medioChips(mediosOpc, medio, 'vr-medio')}
-      ${campoCliente(cliente, esFiado(medio))}</div>`,
+      ${campoCliente(cliente, esFiado(medio))}</div></div>`,
     footer: `<button class="btn ghost" id="vr-cancelar">Cancelar</button><button class="btn primary big" id="vr-cobrar">${editar ? 'Guardar cambios' : 'Registrar venta'}</button>`,
     onMount(m, cerrar) {
+      m.classList.add('vr-modal');
       const total = () => round2(lines.reduce((a, l) => a + l.cant * l.precio, 0));
       draw = () => {
         const tot = total();
@@ -346,6 +349,7 @@ function abrirCarrito({ prod = null, ctx, editar = null }) {
       }));
       const sumarCat = () => {
         const im = toNum(m.querySelector('#vr-monto').value);
+        if (!catSel) return toast('Tocá la categoría', 'err');
         if (!(im > 0)) return toast('Escribí el importe', 'err');
         lines.push({ id: null, cat: catSel, cant: 1, precio: im, nota: m.querySelector('#vr-nota').value.trim() });
         m.querySelector('#vr-monto').value = ''; m.querySelector('#vr-nota').value = '';

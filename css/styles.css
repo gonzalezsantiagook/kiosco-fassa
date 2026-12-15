@@ -548,3 +548,27 @@ a.kpi-link:hover { border-color: var(--brand); }
 @media (max-width: 520px) { .vr-manual-row { grid-template-columns: 1fr auto; } .vr-manual-row #vr-nota { grid-column: 1 / -1; grid-row: 2; } }
 .row-wrap { display: flex; flex-wrap: wrap; gap: .5rem; }
 td.acc { white-space: nowrap; }
+.vr-izq, .vr-der { display: grid; gap: .9rem; align-content: start; min-width: 0; }
+/* Compu: carrito apaisado, todo a la vista sin deslizar (productos a la izquierda, cobro a la derecha) */
+@media (min-width: 900px) and (min-height: 520px) {
+  .modal.vr-modal { width: min(1180px, 96vw); height: min(720px, 92vh); max-height: none; }
+  .vr-modal .modal-body { flex: 1; min-height: 0; overflow: hidden; display: flex; padding-bottom: .6rem; }
+  .vr-modal .vr { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 1.6rem; }
+  .vr-modal .vr-izq { display: flex; flex-direction: column; gap: 0; min-height: 0; }
+  .vr-modal .vr-lines { flex: 1; min-height: 0; overflow-y: auto; align-content: start; padding-right: .4rem; }
+  .vr-modal .vr-total { flex: none; }
+  .vr-modal .vr-der { min-height: 0; overflow-y: auto; padding: 0 .3rem 0 1.4rem; border-left: 1px solid var(--line); gap: .7rem; }
+  .vr-modal .vr-line { grid-template-columns: minmax(0, 1fr) auto auto; padding: .55rem 0; gap: .4rem 1rem; }
+  .vr-modal .vr-precio { grid-column: auto; gap: .8rem; }
+  .vr-modal .vr-precio input { width: 7em; }
+  .vr-modal .vr-precio b { min-width: 6.5em; text-align: right; }
+  .vr-modal .vr-qty .icon-btn { width: 34px; height: 34px; }
+  .vr-modal .chips { gap: .4rem; }
+  .vr-modal .vr-manual .cat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vr-modal footer .btn.big { min-width: 320px; }
+}
+.vr-manual[hidden] { display: none; }
+@media (min-width: 900px) and (min-height: 520px) {
+  /* con el carrito abierto los avisos van arriba, así no tapan "Registrar venta" */
+  body:has(.vr-modal) #toasts { top: 12px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); }
+}
