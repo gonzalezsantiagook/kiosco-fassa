@@ -193,14 +193,91 @@ async function validarOMover(texto, destino, nombreDestino = destino?.nombre) {
     const code = String(texto).split(/[,;/|]+/).map(limpiarCodigo).find((c) => duenoDelCodigo(c, destino?.id));
     const dueno = code && duenoDelCodigo(code, destino?.id);
     if (!dueno) { toast(vc.error, 'err'); return null; }
-    const ok = await confirmar(`El código ${code} está guardado en "${dueno.nombre}"${dueno.activo === false ? ' (archivado)' : ''}. Si el producto que escaneaste es "${nombreDestino || 'este'}", ese código estaba mal puesto. ¿Se lo pasamos a "${nombreDestino || 'este producto'}"? "${dueno.nombre}" queda sin ese código y te lo va a pedir para escanearlo de nuevo.`, { ok: 'Pasar el código' });
-    if (!ok) return null;
+    const r = await elegirConflicto(code, dueno, destino, nombreDestino);
+    if (!r) return null;
     const k = claveCodigo(code);
-    await update('productos', dueno.id, { codigo: unirCodigos(codigosDe(dueno).filter((c) => claveCodigo(c) !== k)) });
-    await desverificar(dueno.id).catch(() => {});
-    toast(`El código se sacó de ${dueno.nombre}`);
+    const restoDueno = codigosDe(dueno).filter((c) => claveCodigo(c) !== k);
+    if (r.accion === 'unir') {
+      // el repetido se archiva; sus otros códigos buenos pasan al que queda
+      const extra = restoDueno.filter((c) => !codigoDudoso(c));
+      if (extra.length) texto = unirCodigos([...String(texto).split(/[,;/|]+/), ...extra]);
+      const ok = await busy(null, async () => { await unirProductos(destino, dueno, r.stock); return true; });
+      if (!ok) return null;
+      toast(`Listo: "${dueno.nombre}" se unió con "${destino.nombre}" ✓`);
+    } else {
+      await update('productos', dueno.id, { codigo: unirCodigos(restoDueno) });
+      await desverificar(dueno.id).catch(() => {});
+      toast(`El código se sacó de ${dueno.nombre}`);
+    }
   }
   return null;
+}
+
+// ¿Dos nombres dicen lo mismo? (mismas palabras, sin importar orden ni terminación: "Elvive acondicionador" = "Acondicionar elvive")
+function mismoNombre(a, b) {
+  const t = (s) => new Set(normTxt(s).replace(/(\d)\s*(g|gr|grs|ml|cc|l|lt|lts|kg|u)\b/g, '$1$2').split(/[^a-z0-9.]+/)
+    .filter((w) => w && !VACIAS.has(w)).map((w) => (/^\d/.test(w) ? w : w.slice(0, 5))));
+  const x = t(a); const y = t(b);
+  return x.size > 0 && x.size === y.size && [...x].every((w) => y.has(w));
+}
+
+// El código escaneado ya está en otro producto: ¿es el mismo producto cargado dos veces o son distintos?
+function elegirConflicto(code, dueno, destino, nombreDestino) {
+  const nd = nombreDestino || 'este producto';
+  const archivado = dueno.activo === false;
+  const puedeUnir = !!destino && !archivado;
+  const sugiereUnir = puedeUnir && mismoNombre(dueno.nombre, nd);
+  const ficha = (p, nom) => `<div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(nom)}</b><small class="muted">${money(p.precio)} · stock ${num(p.stock)} · código ${esc(codigosDe(p).join(', ') || '—')}</small></div>`;
+  const stockSug = puedeUnir ? (+dueno.stock === +destino.stock ? +destino.stock : Math.max(+dueno.stock || 0, +destino.stock || 0)) : 0;
+  return new Promise((resolve) => {
+    let r = null;
+    const { el } = modal({
+      title: 'Ese código ya está en otro producto',
+      body: `<div class="stack">
+        <p>Escaneaste <b>${esc(code)}</b>, que está guardado en:</p>
+        ${ficha(dueno, dueno.nombre + (archivado ? ' (archivado)' : ''))}
+        ${destino ? `<p>y lo querés poner en:</p>${ficha(destino, nd)}` : ''}
+        ${sugiereUnir ? '<p class="small-text"><b>Parece el mismo producto cargado dos veces.</b> Unilos: queda uno solo con este código y todo su historial de ventas.</p>' : ''}
+        ${puedeUnir ? `<div id="unir-box" class="stack" ${sugiereUnir ? '' : 'hidden'}>
+          <label>¿Cuántas unidades hay de verdad en total?<input id="st-real" type="number" inputmode="decimal" min="0" step="any" value="${stockSug}" class="input-big"></label>
+          <p class="small-text muted">"${esc(dueno.nombre)}" tenía ${num(dueno.stock)} y "${esc(nd)}" ${num(destino.stock)}. Si eran el mismo producto contado dos veces, dejá un solo número.</p></div>` : ''}
+        <p class="small-text muted">${puedeUnir ? `Si son <b>productos distintos</b>, el código pasa a "${esc(nd)}" y "${esc(dueno.nombre)}" queda sin código para escanearlo de nuevo.` : `Si "${esc(nd)}" es el producto que tenés en la mano, el código pasa a él y "${esc(dueno.nombre)}" queda sin código.${destino ? '' : ` Si es el mismo producto, no lo cargues de nuevo: cancelá y editá "${esc(dueno.nombre)}".`}`}</p>
+      </div>`,
+      footer: `<button class="btn ghost" data-close>Cancelar</button>
+        <button class="btn ${sugiereUnir ? '' : 'primary'}" data-a="pasar">${puedeUnir ? 'Son distintos: pasar código' : 'Pasar el código'}</button>
+        ${puedeUnir ? `<button class="btn ${sugiereUnir ? 'primary' : ''}" data-a="unir">Es el mismo: unir</button>` : ''}`,
+      onMount(m, close) {
+        const box = m.querySelector('#unir-box');
+        m.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => {
+          if (b.dataset.a === 'unir') {
+            if (box.hidden) { box.hidden = false; m.querySelector('#st-real').focus(); return; }
+            const v = m.querySelector('#st-real').value;
+            if (v === '' || toNum(v) < 0) { m.querySelector('#st-real').focus(); return toast('Poné cuántas unidades hay', 'err'); }
+            r = { accion: 'unir', stock: toNum(v) };
+          } else r = { accion: 'pasar' };
+          close();
+        }));
+      },
+    });
+    new MutationObserver((_, o) => { if (!el.isConnected) { o.disconnect(); resolve(r); } }).observe(document.body, { childList: true });
+  });
+}
+
+// Une un producto repetido dentro de otro: el historial pasa al que queda y el repetido se archiva.
+async function unirProductos(queda, sale, stockReal) {
+  for (const t of ['movimientos', 'ventas', 'lotes']) {
+    const cambios = all(t).filter((x) => x.producto_id === sale.id).map((x) => ({ id: x.id, producto_id: queda.id }));
+    if (cambios.length) await actualizar(t, cambios);
+  }
+  for (const ped of all('pedidos')) {
+    if ((ped.items || []).some((i) => i.producto_id === sale.id)) {
+      await update('pedidos', ped.id, { items: ped.items.map((i) => (i.producto_id === sale.id ? { ...i, producto_id: queda.id } : i)) });
+    }
+  }
+  await update('productos', sale.id, { activo: false, codigo: '', notas: `${sale.notas || ''} Repetido: se unió con "${queda.nombre}" el ${fmtDate(hoy())}.`.trim() });
+  await desverificar(sale.id).catch(() => {});
+  const diff = round2(stockReal - (await stockActual([queda.id])).get(queda.id));
+  if (diff) await moverStock([{ producto_id: queda.id, cantidad: diff }], { tipo: 'ajuste', nota: `Unido con ${sale.nombre}` });
 }
 
 // El producto elegido ya tiene código: preguntar si el viejo estaba mal o si es un segundo código.
@@ -403,6 +480,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
         await busy(null, () => update('productos', p.id, { activo: act }));
         toast(act ? 'Producto reactivado' : 'Producto archivado'); close(); ctx.refresh();
       });
+      const stock0 = +p.stock || 0;
       const save = (e) => busy(el.querySelector('[data-save]'), async () => {
         e?.preventDefault();
         if (!f.reportValidity()) return;
@@ -427,7 +505,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           saved = await update('productos', p.id, row);
           // solo si el usuario cambió el número; la diferencia se calcula contra el stock real del servidor
           let diff = 0;
-          if (stockNuevo !== +p.stock) diff = round2(stockNuevo - (await stockActual([p.id])).get(p.id));
+          if (stockNuevo !== stock0) diff = round2(stockNuevo - (await stockActual([p.id])).get(p.id));
           if (diff) await moverStock([{ producto_id: p.id, cantidad: diff }], { tipo: 'ajuste', nota: 'Corrección desde ficha' });
         }
         if (!p._conCodigo) await marcarSinCodigo(saved.id, !!d.sin_codigo && !row.codigo).catch(() => {});
