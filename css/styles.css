@@ -572,3 +572,6 @@ td.acc { white-space: nowrap; }
   /* con el carrito abierto los avisos van arriba, así no tapan "Registrar venta" */
   body:has(.vr-modal) #toasts { top: 12px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); }
 }
+.tot-dia { display: grid; justify-items: end; gap: .1rem; text-align: right; }
+.tot-dia small { font-size: .8rem; }
+.tot-dia small b { font-weight: 600; color: var(--ok, #15803d); }

@@ -17,6 +17,7 @@ export function render(el, ctx) {
   const ventas = all('ventas').filter((v) => v.fecha === st.fecha).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const total = ventas.reduce((a, v) => a + +v.monto, 0);
   const grupos = agruparCarritos(ventas);
+  const gan = gananciaBruta(ventas);
   const porCat = cats.map((c) => ({ c, v: ventas.filter((v) => v.categoria_id === c.id).reduce((a, v) => a + +v.monto, 0) }));
   const porMedio = medios.map((m) => ({ m, v: ventas.filter((v) => v.medio_pago === m).reduce((a, v) => a + +v.monto, 0) }));
 
@@ -35,7 +36,8 @@ export function render(el, ctx) {
   <div class="grid-2 wide-left">
     <section class="card">${st.modo === 'categoria' ? formCategoria(cats, medios) : formProducto(medios)}</section>
     <section class="card">
-      <div class="card-head"><h3>Total del día</h3><b class="big-num">${money(total)}</b></div>
+      <div class="card-head"><h3>Total del día</h3><div class="tot-dia"><b class="big-num">${money(total)}</b>
+        <small class="muted">Ganancia bruta <b class="ok-txt">${money(gan.ganancia)}</b>${gan.sinCosto > 0 ? ` · sin contar ${money(gan.sinCosto)} por categoría` : ''}</small></div></div>
       <div class="mini-grid">
         ${porCat.map(({ c, v }) => `<div><i class="dot" style="background:${esc(c.color)}"></i>${esc(c.nombre)}<b>${money(v)}</b></div>`).join('')}
       </div>
@@ -79,6 +81,20 @@ export function render(el, ctx) {
 
   bindCampoCliente(el, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'medio' });
   if (st.modo === 'categoria') bindCategoria(el, ctx); else bindProducto(el, ctx);
+}
+
+// Ganancia bruta = lo vendido menos lo que costó la mercadería. El costo es el del momento de la venta
+// (guardado en el movimiento de stock); si falta, el costo actual del producto. Las ventas por categoría
+// (sin producto) no tienen costo: se informan aparte.
+function gananciaBruta(ventas) {
+  const movs = new Map(); for (const m of all('movimientos')) if (m.tipo === 'venta' && m.ref) movs.set(m.ref, m);
+  let ganancia = 0; let sinCosto = 0;
+  for (const v of ventas) {
+    if (!v.producto_id) { sinCosto += +v.monto; continue; }
+    const m = movs.get(v.id); const cu = m?.costo_unit ?? byId('productos', v.producto_id)?.costo ?? 0;
+    ganancia += +v.monto - (+cu || 0) * (+v.cantidad || 0);
+  }
+  return { ganancia: round2(ganancia), sinCosto: round2(sinCosto) };
 }
 
 // Junta las líneas de un mismo carrito (se guardan juntas: misma hora, forma de pago y vendedor).
