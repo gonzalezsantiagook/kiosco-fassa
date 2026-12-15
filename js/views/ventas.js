@@ -45,10 +45,11 @@ export function render(el, ctx) {
       <h4>Registros (${grupos.length} venta${grupos.length === 1 ? '' : 's'})</h4>
       <div class="list-scroll">${grupos.length ? `<table class="table compact"><tbody>${grupos.map((g) => { const v = g[0]; const tot = g.reduce((a, x) => a + +x.monto, 0); const cli = esFiado(v.medio_pago) && clienteDeVenta(v.id); return `
         <tr><td class="muted">${hora(v.created_at)}</td>
-          <td>${v.producto_id ? `<div class="ticket">${g.map((x) => `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × ${esc(byId('productos', x.producto_id)?.nombre || x.nota)}</span>`).join('')}</div>`
-            : `<i class="dot" style="background:${esc(catColor(v.categoria_id))}"></i>${esc(catNombre(v.categoria_id))}${v.nota ? `<br><small class="muted">${esc(v.nota)}</small>` : ''}`}</td>
+          <td><div class="ticket">${g.map((x) => x.producto_id
+            ? `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × ${esc(byId('productos', x.producto_id)?.nombre || x.nota)}</span>`
+            : `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${esc(catNombre(x.categoria_id))}${g.length > 1 ? ` · ${money(x.monto)}` : ''}${x.nota ? ` <small class="muted">${esc(x.nota)}</small>` : ''}</span>`).join('')}</div></td>
           <td><small>${esc(v.medio_pago)}${cli ? `: <b>${esc(cli.nombre)}</b>` : ''}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(tot)}</b></td>
-          <td><button class="icon-btn" data-del="${g.map((x) => x.id).join(',')}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`; }).join('')}</tbody></table>`
+          <td class="acc"><button class="icon-btn" data-edit="${g.map((x) => x.id).join(',')}" title="Editar"><i data-ic="edit"></i></button><button class="icon-btn" data-del="${g.map((x) => x.id).join(',')}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`; }).join('')}</tbody></table>`
         : '<p class="muted">Todavía no hay ventas registradas este día.</p>'}</div>
     </section>
   </div>`;
@@ -57,6 +58,10 @@ export function render(el, ctx) {
   el.querySelector('#fecha').onchange = (e) => { st.fecha = e.target.value || hoy(); st.vend = null; ctx.refresh(); };
   el.querySelectorAll('[data-modo]').forEach((b) => (b.onclick = () => { st.modo = b.dataset.modo; ctx.refresh(); }));
   el.querySelectorAll('input[name=medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
+  el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => {
+    const vs = b.dataset.edit.split(',').map((id) => byId('ventas', id)).filter(Boolean);
+    if (vs.length) abrirCarrito({ ctx, editar: vs });
+  }));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     const vs = b.dataset.del.split(',').map((id) => byId('ventas', id)).filter(Boolean);
     if (!vs.length) return;
@@ -81,11 +86,10 @@ export function render(el, ctx) {
 function agruparCarritos(ventas) {
   const grupos = []; const idx = new Map();
   for (const v of ventas) {
-    if (!v.producto_id) { grupos.push([v]); continue; }
     const k = `${String(v.created_at).slice(0, 19)}|${v.medio_pago}|${v.vendedor || ''}`;
     if (idx.has(k)) idx.get(k).push(v); else { const g = [v]; idx.set(k, g); grupos.push(g); }
   }
-  for (const g of grupos) g.sort((a, b) => String(a.nota || '').localeCompare(String(b.nota || '')));
+  for (const g of grupos) g.sort((a, b) => (a.producto_id ? 0 : 1) - (b.producto_id ? 0 : 1) || String(a.nota || '').localeCompare(String(b.nota || '')));
   return grupos;
 }
 
@@ -247,91 +251,159 @@ function bindProducto(el, ctx) {
   });
 }
 
-// ---------------- Venta rápida desde el escáner ----------------
+// ---------------- Carrito (venta rápida desde el escáner y edición de una venta) ----------------
 // Se abre al escanear (pistolita o botón Escanear) un producto cargado, desde cualquier pantalla.
+// También sirve para EDITAR una venta ya registrada (abrirCarrito con editar = filas de esa venta).
 let vrAgregar = null;
 export const ventaRapidaAbierta = () => vrAgregar;
 
 export function abrirVentaRapida(prod, ctx) {
   if (vrAgregar) return vrAgregar(prod);
+  return abrirCarrito({ prod, ctx });
+}
+
+function abrirCarrito({ prod = null, ctx, editar = null }) {
   const medios = mediosVenta();
-  if (!medios.includes(st.medio)) st.medio = medios[0];
   const hoyStr = hoy();
-  let vend = (st.fecha === hoyStr && st.vend) || vendedorActual(hoyStr) || null;
-  const lines = [];
+  const base = editar?.[0];
+  const fecha = base ? base.fecha : hoyStr;
+  let medio = base ? base.medio_pago : (medios.includes(st.medio) ? st.medio : medios[0]);
+  let cliente = base ? (esFiado(base.medio_pago) ? clienteDeVenta(base.id)?.id || null : null) : st.cliente;
+  let vend = base ? base.vendedor || null : (st.fecha === hoyStr && st.vend) || vendedorActual(hoyStr) || null;
+  const mediosOpc = medios.includes(medio) ? medios : [...medios, medio];
+  // línea: { id: producto | null, cat, cant, precio, nota }  (id null = venta a mano por categoría: precio = importe)
+  const lines = editar ? editar.map((v) => (v.producto_id && byId('productos', v.producto_id)
+    ? { id: v.producto_id, cat: v.categoria_id, cant: +v.cantidad || 1, precio: round2(+v.monto / (+v.cantidad || 1)), nota: '' }
+    : { id: null, cat: v.categoria_id, cant: 1, precio: +v.monto, nota: v.producto_id ? (v.nota || '') : (v.nota || '') })) : [];
+  // al editar, el stock que "devuelve" la venta original cuenta como disponible
+  const devuelve = new Map(); for (const v of editar || []) if (v.producto_id) devuelve.set(v.producto_id, (devuelve.get(v.producto_id) || 0) + (+v.cantidad || 0));
   const vs = store.ajustes.vendedores || [];
+  const cats = categoriasOrden(); let catSel = cats[0]?.id;
+  let draw = null;
   const add = (p) => {
     const l = lines.find((x) => x.id === p.id);
-    if (l) l.cant++; else lines.push({ id: p.id, cant: 1, precio: +p.precio || 0 });
+    if (l) l.cant++; else lines.push({ id: p.id, cat: p.categoria_id, cant: 1, precio: +p.precio || 0, nota: '' });
     draw?.();
-    const n = lines.reduce((a, x) => a + x.cant, 0);
+    const n = lines.reduce((a, x) => a + (x.id ? x.cant : 1), 0);
     if (draw) toast(`+1 ${p.nombre} · ${n} en el carrito`);
     return `✓ ${p.nombre}`;
   };
-  let draw = null;
-  const { el, close } = modal({
-    title: 'Venta rápida',
+  const { el } = modal({
+    title: editar ? `Editar venta · ${hora(base.created_at)}` : 'Venta rápida',
     body: `<div class="vr"><div class="vr-lines"></div><div class="vr-total"></div>
-      <button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
+      <div class="row-wrap"><button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
+        <button type="button" class="btn ghost" id="vr-manual-btn"><i data-ic="plus"></i>Agregar a mano</button></div>
+      <div class="vr-manual" hidden>
+        <label>Buscar producto por nombre</label><input id="vr-buscar" placeholder="Ej: alfajor, coca…" autocomplete="off">
+        <div class="or-sep"><span>o por categoría (sin producto)</span></div>
+        <div class="cat-grid">${cats.map((c) => `<button type="button" class="cat-btn ${c.id === catSel ? 'on' : ''}" data-vcat="${c.id}" style="--c:${esc(c.color)}">${esc(c.nombre)}</button>`).join('')}</div>
+        <div class="vr-manual-row"><input id="vr-monto" type="number" inputmode="decimal" step="any" min="0" placeholder="Importe $" aria-label="Importe">
+          <input id="vr-nota" placeholder="Nota (opcional)" aria-label="Nota"><button type="button" class="btn primary" id="vr-add-cat"><i data-ic="plus"></i>Sumar</button></div>
+      </div>
       ${vs.length ? `<div class="vend-field"><label>Vendió</label><div class="chips">${vs.map((v) => `<label class="chip vend"><input type="radio" name="vr-vend" value="${esc(v)}" ${v === vend ? 'checked' : ''}><span><i data-ic="user"></i>${esc(v)}</span></label>`).join('')}</div></div>` : ''}
-      <label>Forma de pago</label>${medioChips(medios, st.medio, 'vr-medio')}
-      ${campoCliente(st.cliente, esFiado(st.medio))}</div>`,
-    footer: '<button class="btn ghost" id="vr-cancelar">Cancelar</button><button class="btn primary big" id="vr-cobrar">Registrar venta</button>',
+      <label>Forma de pago</label>${medioChips(mediosOpc, medio, 'vr-medio')}
+      ${campoCliente(cliente, esFiado(medio))}</div>`,
+    footer: `<button class="btn ghost" id="vr-cancelar">Cancelar</button><button class="btn primary big" id="vr-cobrar">${editar ? 'Guardar cambios' : 'Registrar venta'}</button>`,
     onMount(m, cerrar) {
+      const total = () => round2(lines.reduce((a, l) => a + l.cant * l.precio, 0));
       draw = () => {
-        const tot = lines.reduce((a, l) => a + l.cant * l.precio, 0);
-        m.querySelector('.vr-lines').innerHTML = lines.map((l, i) => {
+        const tot = total();
+        m.querySelector('.vr-lines').innerHTML = lines.length ? lines.map((l, i) => {
+          if (!l.id) {
+            return `<div class="vr-line"><div class="vr-info"><b>${esc(catNombre(l.cat))} <small class="muted">· a mano</small></b>
+                <small class="muted"><i class="dot" style="background:${esc(catColor(l.cat))}"></i>${esc(l.nota || 'Venta por categoría')}</small></div>
+              <div class="vr-qty"><button type="button" class="icon-btn" data-quitar="${i}" title="Quitar">✕</button></div>
+              <div class="vr-precio"><label>Importe<input type="number" inputmode="decimal" step="any" min="0" data-precio="${i}" value="${l.precio}" aria-label="Importe"></label><b>${money(l.precio)}</b></div></div>`;
+          }
           const p = byId('productos', l.id);
-          const queda = +p.stock - l.cant;
+          const queda = +p.stock + (devuelve.get(l.id) || 0) - l.cant;
           return `<div class="vr-line">
             <div class="vr-info"><b>${esc(p.nombre)}</b>
-              <small class="muted"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))} · <span class="${queda < 0 ? 'error' : ''}">stock ${num(p.stock)}</span></small></div>
+              <small class="muted"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))} · <span class="${queda < 0 ? 'error' : ''}">stock ${num(+p.stock + (devuelve.get(l.id) || 0))}</span></small></div>
             <div class="vr-qty"><button type="button" class="icon-btn" data-menos="${i}">${'−'}</button><b>${num(l.cant)}</b><button type="button" class="icon-btn" data-mas="${i}">+</button></div>
             <div class="vr-precio"><label>$ c/u<input type="number" inputmode="decimal" step="any" min="0" data-precio="${i}" value="${l.precio}" aria-label="Precio unitario"></label><b>${money(l.cant * l.precio)}</b></div>
           </div>`;
-        }).join('');
-        const nu = lines.reduce((a, l) => a + l.cant, 0);
-        m.querySelector('#vr-cobrar').textContent = `Registrar venta · ${money(tot)}`;
-        m.querySelector('.vr-total').innerHTML = `<span>${num(nu)} producto${nu === 1 ? '' : 's'} · seguí escaneando para sumar más${matchMedia('(pointer: fine)').matches ? ' · <b>Enter</b> registra la venta' : ''}</span><b>${money(tot)}</b>`;
+        }).join('') : `<p class="muted empty-cart">${editar ? 'La venta quedó sin productos: si guardás, se borra.' : 'El carrito está vacío: escaneá o agregá a mano.'}</p>`;
+        const nu = lines.reduce((a, l) => a + (l.id ? l.cant : 1), 0);
+        const btn = m.querySelector('#vr-cobrar');
+        btn.textContent = editar ? (lines.length ? `Guardar cambios · ${money(tot)}` : 'Guardar (borra la venta)') : `Registrar venta · ${money(tot)}`;
+        btn.disabled = !editar && !lines.length;
+        m.querySelector('.vr-total').innerHTML = `<span>${num(nu)} producto${nu === 1 ? '' : 's'} · seguí escaneando para sumar más${matchMedia('(pointer: fine)').matches ? ` · <b>Enter</b> ${editar ? 'guarda' : 'registra la venta'}` : ''}</span><b>${money(tot)}</b>`;
         m.querySelectorAll('[data-mas]').forEach((b) => (b.onclick = () => { lines[+b.dataset.mas].cant++; draw(); }));
-        m.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const i = +b.dataset.menos; if (--lines[i].cant <= 0) lines.splice(i, 1); if (!lines.length) cerrar(); else draw(); }));
+        m.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const i = +b.dataset.menos; if (--lines[i].cant <= 0) lines.splice(i, 1); draw(); }));
+        m.querySelectorAll('[data-quitar]').forEach((b) => (b.onclick = () => { lines.splice(+b.dataset.quitar, 1); draw(); }));
         m.querySelectorAll('[data-precio]').forEach((inp) => (inp.onchange = () => { lines[+inp.dataset.precio].precio = toNum(inp.value); draw(); }));
       };
       m.querySelectorAll('input[name=vr-vend]').forEach((r) => (r.onchange = () => { vend = r.value; }));
-      m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
-      bindCampoCliente(m, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'vr-medio' });
-      // cancelar con productos en el carrito pide confirmación (no se pierde la venta por un toque)
+      m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { medio = r.value; if (!editar) st.medio = r.value; }));
+      bindCampoCliente(m, { get: () => cliente, set: (c) => { cliente = c; if (!editar) st.cliente = c; }, medioName: 'vr-medio' });
+      m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
+        return productoPorCodigoFresco(code).then((p) => (p ? add(p) : `El código ${code} no está cargado`));
+      } });
+      // ----- agregar a mano: producto por nombre o importe por categoría -----
+      const manual = m.querySelector('.vr-manual');
+      m.querySelector('#vr-manual-btn').onclick = () => { manual.hidden = !manual.hidden; if (!manual.hidden) setTimeout(() => m.querySelector('#vr-buscar').focus(), 30); };
+      productPicker(m.querySelector('#vr-buscar'), (p) => add(p), null);
+      m.querySelectorAll('[data-vcat]').forEach((b) => (b.onclick = () => {
+        catSel = b.dataset.vcat; m.querySelectorAll('[data-vcat]').forEach((x) => x.classList.toggle('on', x === b)); m.querySelector('#vr-monto').focus();
+      }));
+      const sumarCat = () => {
+        const im = toNum(m.querySelector('#vr-monto').value);
+        if (!(im > 0)) { toast('Escribí el importe', 'err'); return m.querySelector('#vr-monto').focus(); }
+        lines.push({ id: null, cat: catSel, cant: 1, precio: im, nota: m.querySelector('#vr-nota').value.trim() });
+        m.querySelector('#vr-monto').value = ''; m.querySelector('#vr-nota').value = '';
+        toast(`+ ${money(im)} en ${catNombre(catSel)}`); draw();
+      };
+      m.querySelector('#vr-add-cat').onclick = sumarCat;
+      ['#vr-monto', '#vr-nota'].forEach((q) => m.querySelector(q).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sumarCat(); } }));
       const cancelar = async () => {
-        if (lines.length > 1 || lines[0]?.cant > 1) { if (!await confirmar('¿Descartar el carrito? No se registra la venta.', { ok: 'Descartar', danger: true })) return; }
+        const cambio = editar || lines.length > 1 || lines[0]?.cant > 1 || (lines.length && !lines[0].id);
+        if (cambio && !await confirmar(editar ? '¿Salir sin guardar los cambios?' : '¿Descartar el carrito? No se registra la venta.', { ok: editar ? 'Salir' : 'Descartar', danger: true })) return;
         cerrar();
       };
       m.querySelector('#vr-cancelar').onclick = cancelar;
       const x = m.querySelector('header [data-close]'); x.removeAttribute('data-close'); x.id = 'vr-x'; x.onclick = cancelar;
-      m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
-        return productoPorCodigoFresco(code).then((p) => (p ? add(p) : `El código ${code} no está cargado`));
-      } });
       m.querySelector('#vr-cobrar').onclick = (e) => busy(e.currentTarget, async () => {
-        const ok = lines.filter((l) => l.cant > 0 && byId('productos', l.id));
-        if (!ok.length) return;
-        if (vs.length && !vend) return toast('Elegí quién vendió', 'err');
-        if (!await fiadoOk(ok.reduce((a, l) => a + l.cant * l.precio, 0))) return;
-        if (vend) { setVendedor(vend); st.vend = vend; }
-        const cuando = new Date().toISOString(); // todo el carrito con la misma hora: así se ve como una sola venta
-        const rows = await insert('ventas', ok.map((l) => {
-          const p = byId('productos', l.id);
-          return { created_at: cuando, fecha: hoyStr, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: vend || null };
-        }));
-        await moverStock(ok.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
-          { tipo: 'venta', fecha: hoyStr, nota: 'Venta rápida (escáner)' });
-        const fq = await anotarSiFiado(rows, vend);
-        st.ultimo = rows.map((r) => r.id);
-        toast(`Venta de ${money(rows.reduce((a, r) => a + r.monto, 0))} registrada${fq} ✓`);
+        const ok = lines.filter((l) => (l.id ? l.cant > 0 && byId('productos', l.id) : l.precio > 0));
+        if (!ok.length && !editar) return;
+        if (ok.length && vs.length && !vend) return toast('Elegí quién vendió', 'err');
+        const tot = round2(ok.reduce((a, l) => a + l.cant * l.precio, 0));
+        if (ok.length && esFiado(medio)) {
+          const antes = editar ? editar.filter((v) => esFiado(v.medio_pago)).reduce((a, v) => a + +v.monto, 0) : 0;
+          if (!await puedeFiarCambio(cliente, tot, antes, editar)) return;
+        }
+        if (vend && !editar) { setVendedor(vend); st.vend = vend; }
+        if (editar) {
+          if (!ok.length && !await confirmar('La venta quedó sin productos. ¿Borrarla?', { ok: 'Borrar venta', danger: true })) return;
+          // se deshace la venta original (stock y fiado) y se guarda de nuevo con la misma hora
+          const f = editar.filter((v) => esFiado(v.medio_pago)); if (f.length) await quitarVentasDeFiado(f);
+          for (const v of editar) if (v.producto_id) await anularMovimientos(v.id);
+          await remove('ventas', editar.map((v) => v.id));
+        }
+        let rows = [];
+        if (ok.length) {
+          const cuando = base ? base.created_at : new Date().toISOString(); // todo el carrito con la misma hora: así se ve como una sola venta
+          rows = await insert('ventas', ok.map((l) => {
+            const p = l.id && byId('productos', l.id);
+            return p ? { created_at: cuando, fecha, categoria_id: p.categoria_id, medio_pago: medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: vend || null }
+              : { created_at: cuando, fecha, categoria_id: l.cat || null, medio_pago: medio, monto: round2(l.precio), nota: l.nota, vendedor: vend || null };
+          }));
+          const conProd = ok.map((l, i) => [l, rows[i]]).filter(([l]) => l.id);
+          if (conProd.length) await moverStock(conProd.map(([l, r]) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: r.id })),
+            { tipo: 'venta', fecha, nota: editar ? 'Venta (editada)' : 'Venta rápida (escáner)' });
+          if (esFiado(medio)) await anotarFiado(cliente, rows, vend);
+        }
+        const fq = esFiado(medio) && rows.length ? ` · fiado a ${byId('clientes', cliente)?.nombre || ''}` : '';
+        if (!editar && esFiado(medio)) { st.medio = store.ajustes.medios[0]; st.cliente = null; }
+        st.ultimo = rows.length ? rows.map((r) => r.id) : null;
+        toast(editar ? (rows.length ? `Venta corregida: ${money(tot)}${fq} ✓` : 'Venta borrada') : `Venta de ${money(tot)} registrada${fq} ✓`);
         cerrar(); ctx.refresh();
       });
+      draw();
     },
   });
   vrAgregar = add;
-  // Enter en la compu = Registrar venta. El Enter de la pistola no cuenta: llega pegado a los números del código
+  // Enter en la compu = Registrar venta / Guardar. El Enter de la pistola no cuenta: llega pegado a los números del código
   // (y además app.js lo frena antes). Tampoco si hay otra ventana encima (ej. confirmar fiado).
   let ultTecla = 0;
   const onKey = (e) => {
@@ -340,7 +412,7 @@ export function abrirVentaRapida(prod, ctx) {
     if ([...document.querySelectorAll('.modal-bg')].pop() !== el.closest('.modal-bg') || document.querySelector('.scan-bg')) return;
     if (performance.now() - ultTecla < 250) return; // venía escribiendo/escaneando: no cerrar la venta
     const t = e.target;
-    if (t?.tagName === 'BUTTON' || t?.tagName === 'SELECT' || t?.tagName === 'TEXTAREA') return; // Enter sobre un botón hace lo suyo
+    if (t?.tagName === 'BUTTON' || t?.tagName === 'SELECT' || t?.tagName === 'TEXTAREA' || t?.closest?.('.vr-manual')) return;
     e.preventDefault();
     if (t?.tagName === 'INPUT') t.blur(); // al salir del campo se toma el precio recién escrito (evento change)
     el.querySelector('#vr-cobrar')?.click();
@@ -348,10 +420,16 @@ export function abrirVentaRapida(prod, ctx) {
   document.addEventListener('keydown', onKey);
   // al cerrarse el modal (cobrar, cancelar o Escape) se libera
   new MutationObserver((_, obs) => { if (!el.isConnected) { vrAgregar = null; document.removeEventListener('keydown', onKey); obs.disconnect(); } }).observe(document.body, { childList: true });
-  add(prod);
+  if (prod) add(prod);
   // el foco NO va al botón: así el Enter que manda la pistolita nunca registra la venta sin querer
   document.activeElement?.blur?.(); el.tabIndex = -1; setTimeout(() => el.focus(), 30);
-  return `✓ ${prod.nombre}`;
+  return prod ? `✓ ${prod.nombre}` : '';
+}
+
+// Al editar una venta fiada, lo que ya estaba anotado de esa venta no cuenta dos veces para el límite.
+function puedeFiarCambio(cliente, tot, antes, editar) {
+  const mismo = editar && clienteDeVenta(editar[0].id)?.id === cliente;
+  return puedeFiar(cliente, Math.max(0, tot - (mismo ? antes : 0)));
 }
 
 // Escaneo universal: producto cargado → venta rápida; no cargado → ofrecer alta en stock.
