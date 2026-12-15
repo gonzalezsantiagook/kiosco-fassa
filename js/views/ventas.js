@@ -16,6 +16,7 @@ export function render(el, ctx) {
 
   const ventas = all('ventas').filter((v) => v.fecha === st.fecha).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const total = ventas.reduce((a, v) => a + +v.monto, 0);
+  const grupos = agruparCarritos(ventas);
   const porCat = cats.map((c) => ({ c, v: ventas.filter((v) => v.categoria_id === c.id).reduce((a, v) => a + +v.monto, 0) }));
   const porMedio = medios.map((m) => ({ m, v: ventas.filter((v) => v.medio_pago === m).reduce((a, v) => a + +v.monto, 0) }));
 
@@ -41,13 +42,13 @@ export function render(el, ctx) {
       <hr>
       <div class="mini-grid">${porMedio.map(({ m, v }) => `<div>${esc(m)}<b>${money(v)}</b></div>`).join('')}</div>
       ${porVend.length > 1 || (porVend[0] && porVend[0].n) ? `<hr><div class="mini-grid">${porVend.map(({ n, v }) => `<div><i data-ic="user"></i>${esc(n || 'Sin asignar')}<b>${money(v)}</b></div>`).join('')}</div>` : ''}
-      <h4>Registros (${ventas.length})</h4>
-      <div class="list-scroll">${ventas.length ? `<table class="table compact"><tbody>${ventas.map((v) => `
+      <h4>Registros (${grupos.length} venta${grupos.length === 1 ? '' : 's'})</h4>
+      <div class="list-scroll">${grupos.length ? `<table class="table compact"><tbody>${grupos.map((g) => { const v = g[0]; const tot = g.reduce((a, x) => a + +x.monto, 0); const cli = esFiado(v.medio_pago) && clienteDeVenta(v.id); return `
         <tr><td class="muted">${hora(v.created_at)}</td>
-          <td><i class="dot" style="background:${esc(catColor(v.categoria_id))}"></i>${esc(v.producto_id ? `${num(v.cantidad)} × ${byId('productos', v.producto_id)?.nombre || v.nota}` : catNombre(v.categoria_id))}
-            ${!v.producto_id && v.nota ? `<br><small class="muted">${esc(v.nota)}</small>` : ''}</td>
-          <td><small>${esc(v.medio_pago)}${esFiado(v.medio_pago) && clienteDeVenta(v.id) ? `: <b>${esc(clienteDeVenta(v.id).nombre)}</b>` : ''}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(v.monto)}</b></td>
-          <td><button class="icon-btn" data-del="${v.id}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`).join('')}</tbody></table>`
+          <td>${v.producto_id ? `<div class="ticket">${g.map((x) => `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × ${esc(byId('productos', x.producto_id)?.nombre || x.nota)}</span>`).join('')}</div>`
+            : `<i class="dot" style="background:${esc(catColor(v.categoria_id))}"></i>${esc(catNombre(v.categoria_id))}${v.nota ? `<br><small class="muted">${esc(v.nota)}</small>` : ''}`}</td>
+          <td><small>${esc(v.medio_pago)}${cli ? `: <b>${esc(cli.nombre)}</b>` : ''}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(tot)}</b></td>
+          <td><button class="icon-btn" data-del="${g.map((x) => x.id).join(',')}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`; }).join('')}</tbody></table>`
         : '<p class="muted">Todavía no hay ventas registradas este día.</p>'}</div>
     </section>
   </div>`;
@@ -57,12 +58,15 @@ export function render(el, ctx) {
   el.querySelectorAll('[data-modo]').forEach((b) => (b.onclick = () => { st.modo = b.dataset.modo; ctx.refresh(); }));
   el.querySelectorAll('input[name=medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-    const v = byId('ventas', b.dataset.del);
-    if (!await confirmar(`¿Borrar esta venta de ${money(v.monto)}?${v.producto_id ? ' El stock se va a devolver.' : ''}${esFiado(v.medio_pago) ? ' También se descuenta de la cuenta del cliente.' : ''}`, { danger: true, ok: 'Borrar' })) return;
+    const vs = b.dataset.del.split(',').map((id) => byId('ventas', id)).filter(Boolean);
+    if (!vs.length) return;
+    const tot = vs.reduce((a, v) => a + +v.monto, 0);
+    const conStock = vs.some((v) => v.producto_id); const fiada = vs.some((v) => esFiado(v.medio_pago));
+    if (!await confirmar(`¿Borrar esta venta de ${money(tot)}${vs.length > 1 ? ` (${vs.length} productos)` : ''}?${conStock ? ' El stock se va a devolver.' : ''}${fiada ? ' También se descuenta de la cuenta del cliente.' : ''}`, { danger: true, ok: 'Borrar' })) return;
     await busy(null, async () => {
-      if (esFiado(v.medio_pago)) await quitarVentasDeFiado([v]);
-      if (v.producto_id) await anularMovimientos(v.id);
-      await remove('ventas', v.id);
+      if (fiada) await quitarVentasDeFiado(vs.filter((v) => esFiado(v.medio_pago)));
+      for (const v of vs) if (v.producto_id) await anularMovimientos(v.id);
+      await remove('ventas', vs.map((v) => v.id));
       toast('Venta borrada');
     });
     ctx.refresh();
@@ -70,6 +74,19 @@ export function render(el, ctx) {
 
   bindCampoCliente(el, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'medio' });
   if (st.modo === 'categoria') bindCategoria(el, ctx); else bindProducto(el, ctx);
+}
+
+// Junta las líneas de un mismo carrito (se guardan juntas: misma hora, forma de pago y vendedor).
+// Las ventas por categoría (sin producto) van cada una sola. ventas viene ordenado de más nuevo a más viejo.
+function agruparCarritos(ventas) {
+  const grupos = []; const idx = new Map();
+  for (const v of ventas) {
+    if (!v.producto_id) { grupos.push([v]); continue; }
+    const k = `${String(v.created_at).slice(0, 19)}|${v.medio_pago}|${v.vendedor || ''}`;
+    if (idx.has(k)) idx.get(k).push(v); else { const g = [v]; idx.set(k, g); grupos.push(g); }
+  }
+  for (const g of grupos) g.sort((a, b) => String(a.nota || '').localeCompare(String(b.nota || '')));
+  return grupos;
 }
 
 // Si la forma de pago es Fiado: controla el cliente y, ya guardadas las ventas, las anota en su cuenta.
@@ -99,16 +116,17 @@ function vendOk() {
 }
 
 function ultimoEscaneado() {
-  const v = st.ultimo && byId('ventas', st.ultimo);
-  const p = v && byId('productos', v.producto_id);
-  if (!v || !p || v.fecha !== st.fecha) return '';
-  const stockBajo = +p.stock <= +(p.stock_minimo || 0);
+  const vs = [].concat(st.ultimo || []).map((id) => byId('ventas', id)).filter(Boolean);
+  const v = vs[0];
+  if (!v || v.fecha !== st.fecha) return '';
+  const tot = vs.reduce((a, x) => a + +x.monto, 0);
+  const item = (x) => { const p = byId('productos', x.producto_id); const bajo = p && +p.stock <= +(p.stock_minimo || 0);
+    return `<span class="small-text"><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × <b>${esc(p?.nombre || x.nota)}</b> <span class="${bajo ? 'error' : 'muted'}">· quedan ${num(p?.stock)}</span></span>`; };
   return `<div class="ult-scan">
-    <div class="ult-main"><small class="muted">Último escaneado · ${hora(v.created_at)}</small>
-      <b>${esc(p.nombre)}</b>
-      <span class="muted small-text"><i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))}${p.codigo ? ` · ${esc(p.codigo)}` : ''}</span>
-      <span class="small-text">${esc(v.medio_pago)}${v.vendedor ? ` · ${esc(v.vendedor)}` : ''} · <span class="${stockBajo ? 'error' : 'muted'}">quedan ${num(p.stock)}</span></span></div>
-    <div class="ult-side"><b class="ult-precio">${money(v.monto)}</b><button type="button" class="link small-text" id="deshacer-ult">Deshacer</button></div>
+    <div class="ult-main"><small class="muted">Última venta · ${hora(v.created_at)}</small>
+      <div class="ticket">${vs.map(item).join('')}</div>
+      <span class="small-text">${esc(v.medio_pago)}${v.vendedor ? ` · ${esc(v.vendedor)}` : ''}</span></div>
+    <div class="ult-side"><b class="ult-precio">${money(tot)}</b><button type="button" class="link small-text" id="deshacer-ult">Deshacer</button></div>
   </div>`;
 }
 
@@ -138,8 +156,9 @@ function bindCategoria(el, ctx) {
   }));
   const monto = el.querySelector('#monto');
   el.querySelector('#deshacer-ult')?.addEventListener('click', async () => {
-    const v = byId('ventas', st.ultimo); if (!v) return;
-    await busy(null, async () => { if (esFiado(v.medio_pago)) await quitarVentasDeFiado([v]); await anularMovimientos(v.id); await remove('ventas', v.id); });
+    const vs = [].concat(st.ultimo || []).map((id) => byId('ventas', id)).filter(Boolean); if (!vs.length) return;
+    if (vs.length > 1 && !await confirmar(`¿Deshacer la venta de ${money(vs.reduce((a, x) => a + +x.monto, 0))} (${vs.length} productos)?`, { ok: 'Deshacer', danger: true })) return;
+    await busy(null, async () => { const f = vs.filter((x) => esFiado(x.medio_pago)); if (f.length) await quitarVentasDeFiado(f); for (const x of vs) await anularMovimientos(x.id); await remove('ventas', vs.map((x) => x.id)); });
     st.ultimo = null; toast('Venta deshecha, el stock volvió'); ctx.refresh();
   });
   productPicker(el.querySelector('#scanq'), (p) => { el.querySelector('#scanq').value = ''; abrirVentaRapida(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
@@ -213,9 +232,10 @@ function bindProducto(el, ctx) {
   el.querySelector('#confirmar').onclick = (e) => busy(e.currentTarget, async () => {
     const lines = st.cart.filter((l) => l.cant > 0 && byId('productos', l.id));
     if (!lines.length || !vendOk() || !await fiadoOk(lines.reduce((a, l) => a + l.cant * l.precio, 0))) return;
+    const cuando = new Date().toISOString(); // todo el carrito con la misma hora: así se ve como una sola venta
     const rows = await insert('ventas', lines.map((l) => {
       const p = byId('productos', l.id);
-      return { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: st.vend || null };
+      return { created_at: cuando, fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: st.vend || null };
     }));
     await moverStock(lines.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
       { tipo: 'venta', fecha: st.fecha, nota: 'Venta por producto' });
@@ -272,7 +292,7 @@ export function abrirVentaRapida(prod, ctx) {
         }).join('');
         const nu = lines.reduce((a, l) => a + l.cant, 0);
         m.querySelector('#vr-cobrar').textContent = `Registrar venta · ${money(tot)}`;
-        m.querySelector('.vr-total').innerHTML = `<span>${num(nu)} producto${nu === 1 ? '' : 's'} · seguí escaneando para sumar más</span><b>${money(tot)}</b>`;
+        m.querySelector('.vr-total').innerHTML = `<span>${num(nu)} producto${nu === 1 ? '' : 's'} · seguí escaneando para sumar más${matchMedia('(pointer: fine)').matches ? ' · <b>Enter</b> registra la venta' : ''}</span><b>${money(tot)}</b>`;
         m.querySelectorAll('[data-mas]').forEach((b) => (b.onclick = () => { lines[+b.dataset.mas].cant++; draw(); }));
         m.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const i = +b.dataset.menos; if (--lines[i].cant <= 0) lines.splice(i, 1); if (!lines.length) cerrar(); else draw(); }));
         m.querySelectorAll('[data-precio]').forEach((inp) => (inp.onchange = () => { lines[+inp.dataset.precio].precio = toNum(inp.value); draw(); }));
@@ -296,22 +316,38 @@ export function abrirVentaRapida(prod, ctx) {
         if (vs.length && !vend) return toast('Elegí quién vendió', 'err');
         if (!await fiadoOk(ok.reduce((a, l) => a + l.cant * l.precio, 0))) return;
         if (vend) { setVendedor(vend); st.vend = vend; }
+        const cuando = new Date().toISOString(); // todo el carrito con la misma hora: así se ve como una sola venta
         const rows = await insert('ventas', ok.map((l) => {
           const p = byId('productos', l.id);
-          return { fecha: hoyStr, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: vend || null };
+          return { created_at: cuando, fecha: hoyStr, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(l.cant * l.precio), producto_id: p.id, cantidad: l.cant, nota: p.nombre, vendedor: vend || null };
         }));
         await moverStock(ok.map((l, i) => ({ producto_id: l.id, cantidad: -l.cant, precio_unit: l.precio, ref: rows[i].id })),
           { tipo: 'venta', fecha: hoyStr, nota: 'Venta rápida (escáner)' });
         const fq = await anotarSiFiado(rows, vend);
-        if (ok.length === 1) st.ultimo = rows[0].id;
+        st.ultimo = rows.map((r) => r.id);
         toast(`Venta de ${money(rows.reduce((a, r) => a + r.monto, 0))} registrada${fq} ✓`);
         cerrar(); ctx.refresh();
       });
     },
   });
   vrAgregar = add;
+  // Enter en la compu = Registrar venta. El Enter de la pistola no cuenta: llega pegado a los números del código
+  // (y además app.js lo frena antes). Tampoco si hay otra ventana encima (ej. confirmar fiado).
+  let ultTecla = 0;
+  const onKey = (e) => {
+    if (e.key.length === 1) { ultTecla = performance.now(); return; }
+    if (e.key !== 'Enter' || e.repeat || e.defaultPrevented) return;
+    if ([...document.querySelectorAll('.modal-bg')].pop() !== el.closest('.modal-bg') || document.querySelector('.scan-bg')) return;
+    if (performance.now() - ultTecla < 250) return; // venía escribiendo/escaneando: no cerrar la venta
+    const t = e.target;
+    if (t?.tagName === 'BUTTON' || t?.tagName === 'SELECT' || t?.tagName === 'TEXTAREA') return; // Enter sobre un botón hace lo suyo
+    e.preventDefault();
+    if (t?.tagName === 'INPUT') t.blur(); // al salir del campo se toma el precio recién escrito (evento change)
+    el.querySelector('#vr-cobrar')?.click();
+  };
+  document.addEventListener('keydown', onKey);
   // al cerrarse el modal (cobrar, cancelar o Escape) se libera
-  new MutationObserver((_, obs) => { if (!el.isConnected) { vrAgregar = null; obs.disconnect(); } }).observe(document.body, { childList: true });
+  new MutationObserver((_, obs) => { if (!el.isConnected) { vrAgregar = null; document.removeEventListener('keydown', onKey); obs.disconnect(); } }).observe(document.body, { childList: true });
   add(prod);
   // el foco NO va al botón: así el Enter que manda la pistolita nunca registra la venta sin querer
   document.activeElement?.blur?.(); el.tabIndex = -1; setTimeout(() => el.focus(), 30);
