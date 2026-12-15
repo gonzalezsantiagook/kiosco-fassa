@@ -108,8 +108,9 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  const esTexto = (a?.tagName === 'INPUT' && a.type !== 'number') || a?.tagName === 'TEXTAREA' || a?.isContentEditable;
-  if (esTexto) return; // ej. buscador de Stock: el código queda escrito y filtra
+  // Los buscadores (Stock, Cierre, Fiado) y la carga rápida reciben el código escrito a propósito.
+  // En cualquier otro campo (nota, importe, etc.) la pistola manda: se borra lo que tipeó y se procesa el código.
+  if (a?.id === 'q' || a?.type === 'search' || a?.tagName === 'TEXTAREA' || a?.isContentEditable) return;
   e.preventDefault(); e.stopPropagation();
   if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
   manejarCodigo(code);
