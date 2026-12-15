@@ -2,8 +2,15 @@
 // Usa el detector nativo del navegador si existe (Android/Chrome) y si no,
 // uno incluido en la app (ZXing en WebAssembly, en js/vendor) para iPhone.
 import { esc, toast, icon } from './ui.js';
+import { digitoOk } from './codigos.js';
 
-const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
+// Solo los formatos de productos. ITF y Code 39 se sacaron: no tienen buen control de errores
+// y la cámara los "veía" en códigos EAN mal enfocados, dando números equivocados.
+const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+// Para aceptar un código la cámara tiene que leer el MISMO número varias veces seguidas:
+// una lectura suelta puede ser un error (reflejo, envase curvo, desenfoque).
+const LECTURAS = 3;
+const VENTANA = 1500; // ms para juntar las lecturas iguales
 let detectorP = null;
 
 export const camaraDisponible = () => !!navigator.mediaDevices?.getUserMedia;
@@ -51,6 +58,7 @@ export function escanear({ titulo = 'Escanear código', continuo = false, onCode
   document.body.append(bg);
   const video = bg.querySelector('video'); const msg = bg.querySelector('.scan-msg');
   let stream = null; let vivo = true; let ultimo = ''; let ultimoT = 0; let timer = null;
+  let cand = ''; let candN = 0; let candT = 0;
 
   const cerrar = () => {
     vivo = false; clearTimeout(timer);
@@ -68,6 +76,8 @@ export function escanear({ titulo = 'Escanear código', continuo = false, onCode
     e.preventDefault();
     const code = inpMan.value.replace(/\s+/g, '').trim();
     if (!code) return inpMan.focus();
+    if (digitoOk(code) === false) { msg.textContent = 'Ese número no es válido: revisá que esté bien copiado (el último dígito no coincide).'; msg.classList.add('err'); inpMan.select(); return; }
+    msg.classList.remove('err');
     if (!continuo) { cerrar(); onCode(code); return; }
     const r = await onCode(code);
     msg.textContent = r || code; inpMan.value = ''; inpMan.focus();
@@ -93,8 +103,15 @@ export function escanear({ titulo = 'Escanear código', continuo = false, onCode
       try {
         if (video.readyState >= 2) {
           const res = await det.detect(video);
-          const code = res?.[0]?.rawValue?.trim();
           const now = Date.now();
+          // de lo que ve, solo códigos con dígito verificador correcto
+          const leido = (res || []).map((r) => String(r.rawValue || '').trim()).find((c) => c && digitoOk(c) !== false) || '';
+          if (leido) {
+            if (leido === cand && now - candT < VENTANA) candN++; else { cand = leido; candN = 1; }
+            candT = now;
+          }
+          // confirmado: el mismo número leído varias veces seguidas
+          const code = leido && candN >= LECTURAS ? leido : '';
           // El mismo código vuelve a contar solo si salió de cámara un momento (evita sumar de más).
           const repetido = code === ultimo && now - ultimoT < 900;
           if (code === ultimo) ultimoT = now;

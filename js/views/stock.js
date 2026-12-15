@@ -2,7 +2,7 @@ import { all, store, byId, insert, upsert, update, actualizar, stockActual, refr
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
 import { productPicker } from '../components.js';
-import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo } from '../codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo, codigoDudoso, productoDudoso, marcarVerificado, digitoOk, claveCodigo } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
 
@@ -19,7 +19,9 @@ export function render(el, ctx) {
   if (st.filtro === 'bajo') prods = prods.filter(stockBajo);
   if (st.filtro === 'sin') prods = prods.filter((p) => +p.stock <= 0);
   if (st.filtro === 'sincod') prods = prods.filter(faltaCodigo);
+  if (st.filtro === 'dudoso') prods = prods.filter(productoDudoso);
   const sinCodigo = base.filter(faltaCodigo).length;
+  const dudosos = st.archivados ? 0 : base.filter(productoDudoso).length;
   const repetidos = codigosRepetidos();
   const valCosto = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
   const valVenta = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
@@ -40,12 +42,13 @@ export function render(el, ctx) {
   </div>
   ${repetidos.length ? `<div class="notice danger"><i data-ic="alert"></i><span><b>Hay códigos repetidos.</b> ${repetidos.map((r) => `${esc(r.codigo)}: ${r.productos.map((p) => esc(p.nombre)).join(' y ')}`).join(' · ')}. Abrí uno de los productos y corregí el código.</span></div>` : ''}
   ${sinCodigo && !st.archivados ? `<div class="notice"><i data-ic="scan"></i><span><b>${sinCodigo} producto${sinCodigo === 1 ? '' : 's'} sin código de barras.</b> Sin el código el escáner no los reconoce. Asignalos de corrido: aparece cada producto y lo escaneás. Si alguno no tiene código (hielo, sueltos), marcalo como <b>No lleva código</b> y deja de avisar.</span><button class="btn small primary" id="asignar-cod">Asignar códigos</button></div>` : ''}
+  ${dudosos ? `<div class="notice danger"><i data-ic="alert"></i><span><b>${dudosos} producto${dudosos === 1 ? '' : 's'} con un código que parece mal leído por la cámara.</b> Por eso al escanearlos puede decir que no existen. Revisalos una vez: aparece cada producto, lo escaneás y si el código no coincide se corrige solo.</span><button class="btn small primary" id="revisar-cod">Revisar códigos</button></div>` : ''}
   <section class="card">
     <div class="toolbar tight">
       <div class="picker-field"><input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">${botonCamara()}</div>
       <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
       <div class="seg">
-        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock'], ['sincod', `Sin código (${sinCodigo})`]].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
+        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock'], ['sincod', `Sin código (${sinCodigo})`], ...(dudosos ? [['dudoso', `Código dudoso (${dudosos})`]] : [])].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
       </div>
       <label class="inline small-text"><input type="checkbox" id="arch" ${st.archivados ? 'checked' : ''}> Ver archivados</label>
     </div>
@@ -67,7 +70,7 @@ export function render(el, ctx) {
   </section>`;
 
   el.querySelector('.toolbar .cam-btn')?.addEventListener('click', () => escanear({ titulo: 'Buscar producto', onCode: async (code) => {
-    const p = productoPorCodigo(code);
+    const p = await productoPorCodigoFresco(code);
     if (p) return productoForm(p, ctx);
     nuevoDesdeCodigo(code, ctx);
   } }));
@@ -79,6 +82,7 @@ export function render(el, ctx) {
   el.querySelector('#nuevo').onclick = () => productoForm(null, ctx);
   el.querySelector('#nuevo-cod').onclick = () => modalNuevoCodigo(ctx);
   el.querySelector('#asignar-cod')?.addEventListener('click', () => modalAsignarCodigos(ctx));
+  el.querySelector('#revisar-cod')?.addEventListener('click', () => modalRevisarCodigos(ctx));
   el.querySelector('#ingreso').onclick = () => abrirIngreso({}, ctx);
   el.querySelector('#precios').onclick = () => modalPrecios(ctx);
   el.querySelector('#csv').onclick = () => downloadCSV(`stock-${hoy()}.csv`, [
@@ -129,7 +133,7 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
     title: 'Código sin asignar',
     body: `<div class="stack">
       <p class="cod-big"><i data-ic="scan"></i>${esc(code)}</p>
-      <p class="small-text">Este código no está en ningún producto. <b>Si el producto ya está cargado</b> (sin código), elegilo y le asignamos este código para siempre. Si no, cargalo como nuevo.</p>
+      <p class="small-text">Este código no está en ningún producto. <b>Si el producto ya está cargado</b> (sin código, o con un código mal leído), elegilo y le asignamos este código para siempre. Si no, cargalo como nuevo.</p>
       <p class="muted small-text" id="cod-pub">Buscando qué producto es…</p>
       <input id="bq" placeholder="Buscar el producto por nombre…" autocomplete="off" data-scan="picker">
       <div class="asig-list" id="cands"></div>
@@ -149,10 +153,16 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
         cand.querySelectorAll('[data-id]').forEach((b) => (b.onclick = async () => {
           await refrescarCatalogo().catch(() => {});
           const p = byId('productos', b.dataset.id);
-          const vc = validarCodigos(unirCodigos([...codigosDe(p), code]), p.id);
+          // si ya tiene código: ¿estaba mal (reemplazar) o es otro código del mismo producto (agregar)?
+          // si todo lo que tenía guardado era dudoso, lo leído manda: se reemplaza sin preguntar
+          const modo = !codigosDe(p).length ? 'agregar' : productoDudoso(p) && codigosDe(p).every(codigoDudoso) ? 'reemplazar' : await reemplazarOAgregar(p, code);
+          if (!modo) return;
+          const lista = modo === 'reemplazar' ? [code] : [...codigosDe(p), code];
+          const vc = validarCodigos(unirCodigos(lista), p.id);
           if (vc.error) return toast(vc.error, 'err');
           await busy(b, () => update('productos', p.id, { codigo: vc.codigo }));
-          toast(`Código asignado a ${p.nombre} ✓`); close(); ctx.refresh();
+          await marcarVerificado(p.id).catch(() => {});
+          toast(modo === 'reemplazar' ? `Código de ${p.nombre} corregido ✓` : `Código agregado a ${p.nombre} ✓`); close(); ctx.refresh();
           onSaved?.(byId('productos', p.id), 'asignado');
         }));
       };
@@ -160,7 +170,7 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
       el.querySelector('#es-nuevo').onclick = () => { close(); nuevo(); };
       infoP.then((info) => {
         const pub = el.querySelector('#cod-pub'); if (!pub) return;
-        const sinCod = productosActivos().filter((p) => !codigosDe(p).length);
+        const sinCod = productosActivos().filter((p) => !codigosDe(p).length || productoDudoso(p));
         const ws = info ? palabras(info.nombre) : [];
         if (info) pub.innerHTML = `Según la base pública es: <b>${esc(info.nombre)}</b>`;
         else pub.textContent = 'No figura en la base pública. Buscalo por nombre si ya lo cargaste.';
@@ -169,6 +179,79 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
         if (!bq.value) draw();
       });
       setTimeout(() => bq.focus(), 60);
+    },
+  });
+}
+
+// El producto elegido ya tiene código: preguntar si el viejo estaba mal o si es un segundo código.
+function reemplazarOAgregar(p, code) {
+  const viejos = codigosDe(p); const dudoso = viejos.every(codigoDudoso);
+  return new Promise((resolve) => {
+    let r = null;
+    const { el } = modal({
+      title: 'Este producto ya tiene código',
+      body: `<div class="stack"><p><b>${esc(p.nombre)}</b> tiene guardado <b>${esc(viejos.join(', '))}</b> y escaneaste <b>${esc(code)}</b>.</p>
+        ${dudoso ? '<p class="small-text error">El código guardado parece una mala lectura de la cámara: lo más probable es que haya que reemplazarlo.</p>' : ''}
+        <p class="small-text muted">Reemplazar: el código viejo estaba mal. Agregar: el producto tiene los dos códigos (por ejemplo, envase nuevo o pack).</p></div>`,
+      footer: `<button class="btn ${dudoso ? 'ghost' : 'primary'}" data-a="agregar">Agregar como otro código</button><button class="btn ${dudoso ? 'primary' : ''}" data-a="reemplazar">Reemplazar</button>`,
+      onMount(m, close) { m.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { r = b.dataset.a; close(); })); },
+    });
+    new MutationObserver((_, o) => { if (!el.isConnected) { o.disconnect(); resolve(r); } }).observe(document.body, { childList: true });
+  });
+}
+
+// Recorre los productos con código dudoso: se escanea cada uno y si no coincide se corrige.
+function modalRevisarCodigos(ctx) {
+  const cola = productosActivos().filter(productoDudoso)
+    .sort((a, b) => catNombre(a.categoria_id).localeCompare(catNombre(b.categoria_id)) || a.nombre.localeCompare(b.nombre));
+  let i = 0; let ok = 0; let corregidos = 0;
+  modal({
+    title: 'Revisar códigos dudosos',
+    body: '<div id="rev"></div>',
+    footer: '<button class="btn ghost" data-close>Terminar</button>',
+    onMount(el) {
+      const box = el.querySelector('#rev');
+      const draw = () => {
+        if (i >= cola.length) { box.innerHTML = `<p class="cod-big"><i data-ic="check"></i>Listo</p><p class="small-text">${corregidos} código${corregidos === 1 ? '' : 's'} corregido${corregidos === 1 ? '' : 's'} y ${ok} que estaban bien. Los que saltaste siguen en el filtro "Código dudoso".</p>`; return; }
+        const p = cola[i];
+        box.innerHTML = `<div class="stack">
+          <p class="muted small-text">${i + 1} de ${cola.length} · ${corregidos} corregidos · ${ok} estaban bien</p>
+          <div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(p.nombre)}</b>
+            <small class="muted">Código guardado: ${codigosDe(p).map((c) => `<span class="${codigoDudoso(c) ? 'error' : ''}">${esc(c)}</span>`).join(', ')}</small></div>
+          <p class="small-text">Agarrá este producto y escaneá su código con la pistolita o la cámara (o escribilo mirando el envase).</p>
+          <div class="picker-field"><input id="rc" class="input-big" inputmode="numeric" placeholder="Código de barras" autocomplete="off" data-scan="picker">${botonCamara()}</div>
+          <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn" id="saltar">Saltar</button></div>
+        </div>`;
+        const rc = box.querySelector('#rc');
+        const usar = async (code) => {
+          code = limpiarCodigo(code || rc.value); if (!code) return rc.focus();
+          if (digitoOk(code) === false) { toast('Ese número no es válido: revisalo', 'err'); rc.select(); return; }
+          await refrescarCatalogo().catch(() => {});
+          const prod = byId('productos', p.id);
+          const actuales = codigosDe(prod);
+          const igual = actuales.find((c) => claveCodigo(c) === claveCodigo(code));
+          // estaba bien: se sacan los otros códigos dudosos que tuviera. Si no: se reemplaza.
+          const nuevos = igual ? actuales.filter((c) => c === igual || !codigoDudoso(c)) : [code, ...actuales.filter((c) => !codigoDudoso(c))];
+          const vc = validarCodigos(unirCodigos(nuevos), p.id);
+          if (vc.error) { toast(vc.error, 'err'); rc.select(); return; }
+          const hecho = await busy(null, async () => {
+            if (vc.codigo !== unirCodigos(actuales)) await update('productos', p.id, { codigo: vc.codigo });
+            await marcarVerificado(p.id);
+            return true;
+          });
+          if (!hecho) return;
+          if (igual) { ok++; toast(`✓ ${p.nombre}: el código estaba bien`); } else { corregidos++; toast(`✓ ${p.nombre}: código corregido`); }
+          i++; draw();
+        };
+        rc.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); usar(); } };
+        box.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: p.nombre, onCode: usar }));
+        box.querySelector('#saltar').onclick = () => { i++; draw(); };
+        box.querySelector('#ant').onclick = () => { i = Math.max(0, i - 1); draw(); };
+        setTimeout(() => rc.focus(), 40);
+      };
+      draw();
+      const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); ctx.refresh(); } });
+      obs.observe(document.body, { childList: true });
     },
   });
 }

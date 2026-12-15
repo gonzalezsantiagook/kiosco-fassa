@@ -4,7 +4,7 @@
 // · Un producto puede tener más de un código (separados por coma), por ejemplo
 //   cuando el fabricante cambia el envase o el pack trae otro código.
 // · Un código no puede estar en dos productos.
-import { all, productosActivos, refrescarCatalogo, store, saveAjustes } from './store.js';
+import { all, productosActivos, refrescarCatalogo, store, saveAjustes, update } from './store.js';
 
 export const limpiarCodigo = (c) => String(c ?? '').trim().replace(/[\s.\-_]/g, '').toUpperCase();
 export const claveCodigo = (c) => { const l = limpiarCodigo(c); return /^\d+$/.test(l) ? l.replace(/^0+/, '') : l; };
@@ -53,9 +53,49 @@ export function codigosRepetidos() {
 
 /** Busca el código; si no está en este dispositivo, trae el catálogo actualizado del
  *  servidor y vuelve a buscar (por si lo cargaron desde otro celu o compu). */
+// Se usa con códigos ESCANEADOS: lo leído manda. Si el producto tenía guardado además un
+// número dudoso (mala lectura vieja de la cámara), se limpia y el código queda confirmado.
 export async function productoPorCodigoFresco(c) {
-  const p = productoPorCodigo(c);
-  if (p) return p;
-  try { await refrescarCatalogo(); } catch { return null; }
-  return productoPorCodigo(c);
+  let p = productoPorCodigo(c);
+  if (!p) { try { await refrescarCatalogo(); } catch { return null; } p = productoPorCodigo(c); }
+  if (p) confirmarLectura(p, c).catch(() => {});
+  return p;
+}
+
+// ---------- Códigos dudosos (posible mala lectura de la cámara) ----------
+// Dígito verificador de EAN-8 / UPC-A / EAN-13 / GTIN-14.
+export function digitoOk(c) {
+  c = limpiarCodigo(c);
+  if (!/^\d+$/.test(c) || ![8, 12, 13, 14].includes(c.length)) return null; // otro tipo de código: no se puede verificar
+  const d = [...c].map(Number); const chk = d.pop();
+  const s = d.reverse().reduce((a, x, i) => a + x * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (s % 10)) % 10 === chk;
+}
+// En un kiosco argentino casi todo empieza con 779 (o 77 en los cortos). Los códigos de otros
+// países existen (Nivea, Bic, Gizeh…), pero muchas malas lecturas de cámara caen ahí:
+// se marcan para revisarlos una vez escaneando el producto.
+const PREFIJOS_COMUNES = /^(779|762|773|750|789|790|780|770)/;
+export function codigoDudoso(c) {
+  c = limpiarCodigo(c);
+  if (!/^\d+$/.test(c)) return false;
+  if (digitoOk(c) === false) return true;
+  if (c.length === 8) return !/^77/.test(c);
+  if (c.length === 13) return !PREFIJOS_COMUNES.test(c);
+  return c.length === 12; // UPC-A sin el 0 adelante: raro acá, suele ser mala lectura
+}
+export const codigoVerificado = (p) => (store.ajustes.cod_ok || []).includes(p?.id);
+export const productoDudoso = (p) => !codigoVerificado(p) && codigosDe(p).some(codigoDudoso);
+export async function marcarVerificado(id) {
+  const set = new Set(store.ajustes.cod_ok || []);
+  if (set.has(id)) return;
+  set.add(id); await saveAjustes({ cod_ok: [...set] });
+}
+
+export async function confirmarLectura(p, code) {
+  if (!productoDudoso(p)) return;
+  const k = claveCodigo(code);
+  const actuales = codigosDe(p);
+  const quedan = actuales.filter((c) => claveCodigo(c) === k || !codigoDudoso(c));
+  if (quedan.length && quedan.length !== actuales.length) await update('productos', p.id, { codigo: unirCodigos(quedan) });
+  await marcarVerificado(p.id);
 }

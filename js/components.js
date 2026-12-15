@@ -2,7 +2,8 @@
 import { esc, money, num } from './ui.js';
 import { productosActivos, catNombre } from './store.js';
 import { escanear, camaraDisponible } from './scanner.js';
-import { productoPorCodigo, claveCodigo, codigosDe } from './codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, claveCodigo, codigosDe } from './codigos.js';
+import { toast } from './ui.js';
 export { productoPorCodigo };
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -34,8 +35,8 @@ export function productPicker(input, onPick, onUnknown) {
     cam.type = 'button'; cam.className = 'btn ghost cam-btn'; cam.title = 'Escanear con la cámara';
     cam.innerHTML = '<i data-ic="scan"></i>';
     cam.onclick = () => {
-      const cerrar = escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
-        const p = productoPorCodigo(code);
+      const cerrar = escanear({ titulo: 'Escanear productos', continuo: true, onCode: async (code) => {
+        const p = await productoPorCodigoFresco(code);
         if (p) { onPick(p); return `✓ ${p.nombre}`; }
         if (onUnknown) { cerrar(); onUnknown(code); return; }
         return `El código ${code} no está cargado`;
@@ -64,7 +65,15 @@ export function productPicker(input, onPick, onUnknown) {
     if (e.key === 'Enter') {
       e.preventDefault();
       const v = input.value.trim();
-      if (!results.length && onUnknown && pareceCodigo(v)) { input.value = ''; draw(); onUnknown(v); return; }
+      // Un código de barras (pistolita): solo vale la coincidencia exacta del código leído,
+      // nunca un producto "parecido" de la lista.
+      if (pareceCodigo(v)) {
+        input.value = ''; results = []; draw();
+        productoPorCodigoFresco(v).then((p) => {
+          if (p) { onPick(p); input.focus(); } else if (onUnknown) onUnknown(v); else toast(`El código ${v} no está cargado`, 'err');
+        });
+        return;
+      }
       pick(results[sel]);
     }
     if (e.key === 'Escape') { input.value = ''; results = []; draw(); }
