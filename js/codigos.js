@@ -99,3 +99,9 @@ export async function confirmarLectura(p, code) {
   if (quedan.length && quedan.length !== actuales.length) await update('productos', p.id, { codigo: unirCodigos(quedan) });
   await marcarVerificado(p.id);
 }
+
+export async function desverificar(id) {
+  const set = new Set(store.ajustes.cod_ok || []);
+  if (!set.delete(id)) return;
+  await saveAjustes({ cod_ok: [...set] });
+}

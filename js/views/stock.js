@@ -2,7 +2,7 @@ import { all, store, byId, insert, upsert, update, actualizar, stockActual, refr
   precioDesde, margenDesde, stockBajo, TIPOS_MOV } from '../store.js';
 import { esc, money, num, pct, hoy, toNum, toast, busy, confirmar, modal, fmtDate, downloadCSV, uid, round2 } from '../ui.js';
 import { productPicker } from '../components.js';
-import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo, codigoDudoso, productoDudoso, marcarVerificado, digitoOk, claveCodigo } from '../codigos.js';
+import { productoPorCodigo, productoPorCodigoFresco, validarCodigos, codigosDe, unirCodigos, duenoDelCodigo, codigosRepetidos, limpiarCodigo, faltaCodigo, noLlevaCodigo, marcarSinCodigo, codigoDudoso, productoDudoso, marcarVerificado, digitoOk, claveCodigo, desverificar } from '../codigos.js';
 import { escanear, botonCamara, camaraDisponible } from '../scanner.js';
 import { infoPorCodigo } from '../barcode-info.js';
 
@@ -158,8 +158,8 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
           const modo = !codigosDe(p).length ? 'agregar' : productoDudoso(p) && codigosDe(p).every(codigoDudoso) ? 'reemplazar' : await reemplazarOAgregar(p, code);
           if (!modo) return;
           const lista = modo === 'reemplazar' ? [code] : [...codigosDe(p), code];
-          const vc = validarCodigos(unirCodigos(lista), p.id);
-          if (vc.error) return toast(vc.error, 'err');
+          const vc = await validarOMover(unirCodigos(lista), p);
+          if (!vc) return;
           await busy(b, () => update('productos', p.id, { codigo: vc.codigo }));
           await marcarVerificado(p.id).catch(() => {});
           toast(modo === 'reemplazar' ? `Código de ${p.nombre} corregido ✓` : `Código agregado a ${p.nombre} ✓`); close(); ctx.refresh();
@@ -181,6 +181,26 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
       setTimeout(() => bq.focus(), 60);
     },
   });
+}
+
+// Valida los códigos de un producto. Si uno ya está en OTRO producto, lo leído manda:
+// ofrece pasárselo al producto que se está cargando (el otro queda sin ese código, para
+// escanearlo de nuevo). Devuelve { codigo } o null si no se pudo.
+async function validarOMover(texto, destino, nombreDestino = destino?.nombre) {
+  for (let vuelta = 0; vuelta < 5; vuelta++) {
+    const vc = validarCodigos(texto, destino?.id);
+    if (!vc.error) return vc;
+    const code = String(texto).split(/[,;/|]+/).map(limpiarCodigo).find((c) => duenoDelCodigo(c, destino?.id));
+    const dueno = code && duenoDelCodigo(code, destino?.id);
+    if (!dueno) { toast(vc.error, 'err'); return null; }
+    const ok = await confirmar(`El código ${code} está guardado en "${dueno.nombre}"${dueno.activo === false ? ' (archivado)' : ''}. Si el producto que escaneaste es "${nombreDestino || 'este'}", ese código estaba mal puesto. ¿Se lo pasamos a "${nombreDestino || 'este producto'}"? "${dueno.nombre}" queda sin ese código y te lo va a pedir para escanearlo de nuevo.`, { ok: 'Pasar el código' });
+    if (!ok) return null;
+    const k = claveCodigo(code);
+    await update('productos', dueno.id, { codigo: unirCodigos(codigosDe(dueno).filter((c) => claveCodigo(c) !== k)) });
+    await desverificar(dueno.id).catch(() => {});
+    toast(`El código se sacó de ${dueno.nombre}`);
+  }
+  return null;
 }
 
 // El producto elegido ya tiene código: preguntar si el viejo estaba mal o si es un segundo código.
@@ -232,8 +252,8 @@ function modalRevisarCodigos(ctx) {
           const igual = actuales.find((c) => claveCodigo(c) === claveCodigo(code));
           // estaba bien: se sacan los otros códigos dudosos que tuviera. Si no: se reemplaza.
           const nuevos = igual ? actuales.filter((c) => c === igual || !codigoDudoso(c)) : [code, ...actuales.filter((c) => !codigoDudoso(c))];
-          const vc = validarCodigos(unirCodigos(nuevos), p.id);
-          if (vc.error) { toast(vc.error, 'err'); rc.select(); return; }
+          const vc = await validarOMover(unirCodigos(nuevos), prod);
+          if (!vc) { rc.select(); return; }
           const hecho = await busy(null, async () => {
             if (vc.codigo !== unirCodigos(actuales)) await update('productos', p.id, { codigo: vc.codigo });
             await marcarVerificado(p.id);
@@ -281,8 +301,8 @@ function modalAsignarCodigos(ctx) {
         const guardar = async (code) => {
           code = limpiarCodigo(code || ac.value); if (!code) return ac.focus();
           await refrescarCatalogo().catch(() => {});
-          const vc = validarCodigos(code, p.id);
-          if (vc.error) { toast(vc.error, 'err'); ac.select(); return; }
+          const vc = await validarOMover(code, p);
+          if (!vc) { ac.select(); return; }
           await busy(null, () => update('productos', p.id, { codigo: vc.codigo }));
           hechos++; toast(`✓ ${p.nombre}`); i++; draw();
         };
@@ -395,8 +415,8 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
         };
         if (p._conCodigo && !row.codigo) return toast('Falta el código de barras', 'err');
         if (row.codigo) await refrescarCatalogo().catch(() => {}); // validar contra lo último del servidor
-        const vc = validarCodigos(row.codigo, p.id);
-        if (vc.error) return toast(vc.error, 'err');
+        const vc = await validarOMover(row.codigo, nuevo ? null : p, row.nombre);
+        if (!vc) return;
         row.codigo = vc.codigo;
         const stockNuevo = toNum(d.stock);
         let saved;
