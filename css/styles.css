@@ -535,3 +535,6 @@ a.kpi-link:hover { border-color: var(--brand); }
 .rk-mov.nuevo { color: var(--warn); background: var(--warn-l); } .rk-mov.igual { color: var(--muted); }
 .rk-mini { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
 .rk-mini li { display: grid; grid-template-columns: auto 1fr auto auto; gap: .7rem; align-items: center; }
+.vr-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); font-size: .9rem; }
+.vr-total span { opacity: .75; }
+.vr-total b { font-size: 1.35rem; }

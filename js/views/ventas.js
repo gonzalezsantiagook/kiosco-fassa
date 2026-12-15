@@ -115,7 +115,7 @@ function ultimoEscaneado() {
 function formCategoria(cats, medios) {
   return `<h3>Venta rápida</h3>
   <p class="muted small-text">Escaneá el producto, o elegí la categoría y escribí el importe.</p>
-  <div class="scan-quick"><label for="scanq"><i data-ic="scan"></i>Escanear producto <small class="muted">se registra solo, a su precio, y descuenta 1 del stock</small></label>
+  <div class="scan-quick"><label for="scanq"><i data-ic="scan"></i>Escanear producto <small class="muted">cada escaneo se suma al carrito; la venta se registra cuando tocás "Registrar venta"</small></label>
     <div><input id="scanq" placeholder="Escaneá o buscá un producto…" autocomplete="off"></div></div>
   ${ultimoEscaneado()}
   <div class="or-sep"><span>o por categoría</span></div>
@@ -142,7 +142,7 @@ function bindCategoria(el, ctx) {
     await busy(null, async () => { if (esFiado(v.medio_pago)) await quitarVentasDeFiado([v]); await anularMovimientos(v.id); await remove('ventas', v.id); });
     st.ultimo = null; toast('Venta deshecha, el stock volvió'); ctx.refresh();
   });
-  productPicker(el.querySelector('#scanq'), (p) => { registrarEscaneo(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
+  productPicker(el.querySelector('#scanq'), (p) => { el.querySelector('#scanq').value = ''; abrirVentaRapida(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
   setTimeout(() => { if (!document.querySelector('.scan-bg')) monto.focus(); }, 0);
   el.querySelector('#f-cat').onsubmit = async (e) => {
     e.preventDefault();
@@ -185,40 +185,15 @@ function sumarAlCarrito(p) {
 }
 
 // Lo usa el lector de código de barras desde cualquier pantalla.
-// En venta rápida registra la venta al instante (1 unidad a precio de venta, descuenta stock);
-// en venta por producto lo suma al carrito.
+// Cada escaneo SUMA al carrito (nunca registra ni reemplaza): la venta se registra recién al tocar "Registrar venta".
+// En Ventas › Por producto va al carrito de la página; en el resto, al carrito de la venta rápida.
 export function escaneado(p, ctx) {
-  st.fecha = hoy();
-  if (st.modo === 'categoria') {
-    if (!location.hash.startsWith('#/ventas')) ctx.go('ventas');
-    return registrarEscaneo(p, ctx);
+  if (st.modo === 'producto' && location.hash.startsWith('#/ventas')) {
+    sumarAlCarrito(p);
+    toast(`+1 ${p.nombre} · ${money(p.precio)}`);
+    return ctx.refresh();
   }
-  sumarAlCarrito(p);
-  toast(`${p.nombre} · ${money(p.precio)}`);
-  if (location.hash.startsWith('#/ventas')) ctx.refresh(); else ctx.go('ventas');
-}
-
-let enCurso = Promise.resolve();
-function registrarEscaneo(p, ctx) {
-  // en fila: si escanean rápido dos productos, se guardan en orden y sin pisarse
-  const r = enCurso.then(async () => {
-    st.vend = st.vend || vendedorActual(st.fecha) || null;
-    if (!vendOk()) return null;
-    const precio = +p.precio;
-    if (!(precio > 0)) { toast(`${p.nombre} no tiene precio de venta. Cargalo en Stock.`, 'err'); return null; }
-    st.medio = st.medio || store.ajustes.medios[0];
-    if (!await fiadoOk(precio)) return null;
-    const [row] = await insert('ventas', { fecha: st.fecha, categoria_id: p.categoria_id, medio_pago: st.medio, monto: round2(precio),
-      producto_id: p.id, cantidad: 1, nota: p.nombre, vendedor: st.vend || null });
-    const fq = await anotarSiFiado([row], st.vend);
-    await moverStock([{ producto_id: p.id, cantidad: -1, precio_unit: precio, ref: row.id }], { tipo: 'venta', fecha: st.fecha, nota: 'Venta rápida (escaneo)' });
-    st.ultimo = row.id;
-    toast(`${p.nombre} · ${money(precio)} registrada${fq} ✓${+byId('productos', p.id)?.stock < 0 ? ' — ojo: stock en negativo' : ''}`);
-    if (location.hash.startsWith('#/ventas')) ctx.refresh();
-    return row;
-  }).catch((e) => { toast('No se pudo guardar: ' + (e.message || e), 'err'); return null; });
-  enCurso = r;
-  return r;
+  return abrirVentaRapida(p, ctx);
 }
 
 export async function codigoDesconocido(codigo, ctx) {
@@ -268,17 +243,20 @@ export function abrirVentaRapida(prod, ctx) {
   const add = (p) => {
     const l = lines.find((x) => x.id === p.id);
     if (l) l.cant++; else lines.push({ id: p.id, cant: 1, precio: +p.precio || 0 });
-    draw?.(); return `✓ ${p.nombre}`;
+    draw?.();
+    const n = lines.reduce((a, x) => a + x.cant, 0);
+    if (draw) toast(`+1 ${p.nombre} · ${n} en el carrito`);
+    return `✓ ${p.nombre}`;
   };
   let draw = null;
   const { el, close } = modal({
     title: 'Venta rápida',
-    body: `<div class="vr"><div class="vr-lines"></div>
+    body: `<div class="vr"><div class="vr-lines"></div><div class="vr-total"></div>
       <button type="button" class="btn ghost vr-mas"><i data-ic="scan"></i>Escanear otro producto</button>
       ${vs.length ? `<div class="vend-field"><label>Vendió</label><div class="chips">${vs.map((v) => `<label class="chip vend"><input type="radio" name="vr-vend" value="${esc(v)}" ${v === vend ? 'checked' : ''}><span><i data-ic="user"></i>${esc(v)}</span></label>`).join('')}</div></div>` : ''}
       <label>Forma de pago</label>${medioChips(medios, st.medio, 'vr-medio')}
       ${campoCliente(st.cliente, esFiado(st.medio))}</div>`,
-    footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary big" id="vr-cobrar">Cobrar</button>',
+    footer: '<button class="btn ghost" id="vr-cancelar">Cancelar</button><button class="btn primary big" id="vr-cobrar">Registrar venta</button>',
     onMount(m, cerrar) {
       draw = () => {
         const tot = lines.reduce((a, l) => a + l.cant * l.precio, 0);
@@ -292,7 +270,9 @@ export function abrirVentaRapida(prod, ctx) {
             <div class="vr-precio"><label>$ c/u<input type="number" inputmode="decimal" step="any" min="0" data-precio="${i}" value="${l.precio}" aria-label="Precio unitario"></label><b>${money(l.cant * l.precio)}</b></div>
           </div>`;
         }).join('');
-        m.querySelector('#vr-cobrar').textContent = `Cobrar ${money(tot)}`;
+        const nu = lines.reduce((a, l) => a + l.cant, 0);
+        m.querySelector('#vr-cobrar').textContent = `Registrar venta · ${money(tot)}`;
+        m.querySelector('.vr-total').innerHTML = `<span>${num(nu)} producto${nu === 1 ? '' : 's'} · seguí escaneando para sumar más</span><b>${money(tot)}</b>`;
         m.querySelectorAll('[data-mas]').forEach((b) => (b.onclick = () => { lines[+b.dataset.mas].cant++; draw(); }));
         m.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const i = +b.dataset.menos; if (--lines[i].cant <= 0) lines.splice(i, 1); if (!lines.length) cerrar(); else draw(); }));
         m.querySelectorAll('[data-precio]').forEach((inp) => (inp.onchange = () => { lines[+inp.dataset.precio].precio = toNum(inp.value); draw(); }));
@@ -300,6 +280,13 @@ export function abrirVentaRapida(prod, ctx) {
       m.querySelectorAll('input[name=vr-vend]').forEach((r) => (r.onchange = () => { vend = r.value; }));
       m.querySelectorAll('input[name=vr-medio]').forEach((r) => (r.onchange = () => { st.medio = r.value; }));
       bindCampoCliente(m, { get: () => st.cliente, set: (c) => { st.cliente = c; }, medioName: 'vr-medio' });
+      // cancelar con productos en el carrito pide confirmación (no se pierde la venta por un toque)
+      const cancelar = async () => {
+        if (lines.length > 1 || lines[0]?.cant > 1) { if (!await confirmar('¿Descartar el carrito? No se registra la venta.', { ok: 'Descartar', danger: true })) return; }
+        cerrar();
+      };
+      m.querySelector('#vr-cancelar').onclick = cancelar;
+      const x = m.querySelector('header [data-close]'); x.removeAttribute('data-close'); x.id = 'vr-x'; x.onclick = cancelar;
       m.querySelector('.vr-mas').onclick = () => escanear({ titulo: 'Escanear productos', continuo: true, onCode: (code) => {
         return productoPorCodigoFresco(code).then((p) => (p ? add(p) : `El código ${code} no está cargado`));
       } });
@@ -326,7 +313,8 @@ export function abrirVentaRapida(prod, ctx) {
   // al cerrarse el modal (cobrar, cancelar o Escape) se libera
   new MutationObserver((_, obs) => { if (!el.isConnected) { vrAgregar = null; obs.disconnect(); } }).observe(document.body, { childList: true });
   add(prod);
-  setTimeout(() => el.querySelector('#vr-cobrar')?.focus(), 50); // Enter = cobrar (sirve con la pistolita)
+  // el foco NO va al botón: así el Enter que manda la pistolita nunca registra la venta sin querer
+  document.activeElement?.blur?.(); el.tabIndex = -1; setTimeout(() => el.focus(), 30);
   return `✓ ${prod.nombre}`;
 }
 
