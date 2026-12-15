@@ -85,7 +85,7 @@ export function modalCliente(c, onSaved) {
   modal({
     title: nuevo ? 'Nuevo cliente' : 'Editar cliente',
     body: `<form id="fcli" class="stack">
-      <label>Nombre<input name="nombre" value="${esc(c.nombre)}" required autofocus placeholder="Ej: Marta (la del 3°B)"></label>
+      <label>Nombre<input name="nombre" value="${esc(c.nombre)}" required placeholder="Ej: Marta (la del 3°B)"></label>
       <label>Teléfono <small class="muted">(para mandarle el resumen por WhatsApp)</small><input name="telefono" type="tel" inputmode="tel" value="${esc(c.telefono || '')}" placeholder="Ej: 223 5123456"></label>
       <label>Límite de fiado <small class="muted">(opcional: avisa si se pasa)</small><input name="limite" type="number" inputmode="decimal" step="any" min="0" value="${c.limite ?? ''}" placeholder="$ sin límite"></label>
       <label>Notas<input name="notas" value="${esc(c.notas || '')}" placeholder="Ej: paga los viernes"></label>
@@ -132,7 +132,6 @@ export function bindCampoCliente(root, { get, set, medioName }) {
   });
   root.querySelectorAll(`input[name="${medioName}"]`).forEach((r) => r.addEventListener('change', () => {
     box.hidden = !esFiado(r.value);
-    if (!box.hidden && !selEl.value) selEl.focus();
   }));
   if (get()) selEl.value = get();
   info();

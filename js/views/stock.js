@@ -178,7 +178,6 @@ function elegirProductoParaCodigo(code, infoP, ctx, onSaved, nuevo) {
           .filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 6).map((x) => x.p) : [];
         if (!bq.value) draw();
       });
-      setTimeout(() => bq.focus(), 60);
     },
   });
 }
@@ -250,9 +249,9 @@ function elegirConflicto(code, dueno, destino, nombreDestino) {
         const box = m.querySelector('#unir-box');
         m.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => {
           if (b.dataset.a === 'unir') {
-            if (box.hidden) { box.hidden = false; m.querySelector('#st-real').focus(); return; }
+            if (box.hidden) { box.hidden = false; return; }
             const v = m.querySelector('#st-real').value;
-            if (v === '' || toNum(v) < 0) { m.querySelector('#st-real').focus(); return toast('Poné cuántas unidades hay', 'err'); }
+            if (v === '' || toNum(v) < 0) { return toast('Poné cuántas unidades hay', 'err'); }
             r = { accion: 'unir', stock: toNum(v) };
           } else r = { accion: 'pasar' };
           close();
@@ -316,12 +315,12 @@ function modalRevisarCodigos(ctx) {
           <div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(p.nombre)}</b>
             <small class="muted">Código guardado: ${codigosDe(p).map((c) => `<span class="${codigoDudoso(c) ? 'error' : ''}">${esc(c)}</span>`).join(', ')}</small></div>
           <p class="small-text">Agarrá este producto y escaneá su código con la pistolita o la cámara (o escribilo mirando el envase).</p>
-          <div class="picker-field"><input id="rc" class="input-big" inputmode="numeric" placeholder="Código de barras" autocomplete="off" data-scan="picker">${botonCamara()}</div>
+          <div class="picker-field"><input id="rc" class="input-big" inputmode="numeric" placeholder="Código de barras" autocomplete="off" data-scan="picker" data-scan-dest>${botonCamara()}</div>
           <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn" id="saltar">Saltar</button></div>
         </div>`;
         const rc = box.querySelector('#rc');
         const usar = async (code) => {
-          code = limpiarCodigo(code || rc.value); if (!code) return rc.focus();
+          code = limpiarCodigo(code || rc.value); if (!code) return;
           if (digitoOk(code) === false) { toast('Ese número no es válido: revisalo', 'err'); rc.select(); return; }
           await refrescarCatalogo().catch(() => {});
           const prod = byId('productos', p.id);
@@ -344,7 +343,6 @@ function modalRevisarCodigos(ctx) {
         box.querySelector('.cam-btn')?.addEventListener('click', () => escanear({ titulo: p.nombre, onCode: usar }));
         box.querySelector('#saltar').onclick = () => { i++; draw(); };
         box.querySelector('#ant').onclick = () => { i = Math.max(0, i - 1); draw(); };
-        setTimeout(() => rc.focus(), 40);
       };
       draw();
       const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); ctx.refresh(); } });
@@ -371,12 +369,12 @@ function modalAsignarCodigos(ctx) {
           <p class="muted small-text">${i + 1} de ${cola.length} · ${hechos} asignados</p>
           <div class="asig-actual"><small class="muted">${esc(catNombre(p.categoria_id))}</small><b>${esc(p.nombre)}</b><small class="muted">${money(p.precio)} · stock ${num(p.stock)}</small></div>
           <p class="small-text">Agarrá este producto y escaneá su código (o escribilo).</p>
-          <div class="picker-field"><input id="ac" class="input-big" placeholder="Código de barras" autocomplete="off" data-scan="picker">${botonCamara()}</div>
+          <div class="picker-field"><input id="ac" class="input-big" placeholder="Código de barras" autocomplete="off" data-scan="picker" data-scan-dest>${botonCamara()}</div>
           <div class="row-end"><button type="button" class="btn ghost" id="ant" ${i ? '' : 'disabled'}>Anterior</button><button type="button" class="btn ghost" id="nolleva" title="Por ejemplo hielo o productos sueltos: se venden a mano y deja de avisar">No lleva código</button><button type="button" class="btn" id="saltar">Saltar</button></div>
         </div>`;
         const ac = box.querySelector('#ac');
         const guardar = async (code) => {
-          code = limpiarCodigo(code || ac.value); if (!code) return ac.focus();
+          code = limpiarCodigo(code || ac.value); if (!code) return;
           await refrescarCatalogo().catch(() => {});
           const vc = await validarOMover(code, p);
           if (!vc) { ac.select(); return; }
@@ -388,7 +386,6 @@ function modalAsignarCodigos(ctx) {
         box.querySelector('#saltar').onclick = () => { i++; draw(); };
         box.querySelector('#nolleva').onclick = () => busy(null, async () => { await marcarSinCodigo(p.id); toast(`${p.nombre}: se vende a mano, ya no avisa`); i++; draw(); });
         box.querySelector('#ant').onclick = () => { i = Math.max(0, i - 1); draw(); };
-        setTimeout(() => ac.focus(), 40);
       };
       draw();
       const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); ctx.refresh(); } });
@@ -403,13 +400,13 @@ export function modalNuevoCodigo(ctx) {
     body: `<div class="stack">
       <p class="muted small-text">Paso 1: escaneá el código del producto. Buscamos el nombre y la categoría; después solo completás el costo y el % de ganancia.</p>
       ${camaraDisponible() ? '<button type="button" class="btn primary big" id="abrir-cam"><i data-ic="scan"></i>Escanear con la cámara</button><div class="or-sep"><span>o con la pistolita</span></div>' : ''}
-      <input id="cod" class="input-big" inputmode="numeric" placeholder="Escaneá o escribí el código" ${camaraDisponible() && matchMedia('(pointer: coarse)').matches ? '' : 'autofocus'} autocomplete="off">
+      <input id="cod" class="input-big" inputmode="numeric" placeholder="Escaneá o escribí el código" autocomplete="off" data-scan-dest>
     </div>`,
     footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Continuar</button>',
     onMount(el, close) {
       const inp = el.querySelector('#cod');
       inp.dataset.scan = 'picker';
-      const seguir = (code) => { code = String(code || inp.value).trim(); if (!code) return inp.focus(); close(); nuevoDesdeCodigo(code, ctx); };
+      const seguir = (code) => { code = String(code || inp.value).trim(); if (!code) return toast('Escaneá o escribí el código', 'err'); close(); nuevoDesdeCodigo(code, ctx); };
       inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); seguir(); } };
       el.querySelector('[data-save]').onclick = () => seguir();
       const cam = () => escanear({ titulo: 'Escaneá el producto nuevo', onCode: seguir });
@@ -430,14 +427,14 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
     body: `<form id="fp" class="form-grid">
       ${p._info ? `<div class="span2 cod-info">${p._info.imagen ? `<img src="${esc(p._info.imagen)}" alt="" loading="lazy">` : ''}<div><b>Producto encontrado por el código</b><small class="muted">Revisá el nombre y la categoría, y completá costo y % de ganancia.</small></div></div>` : ''}
       ${nuevo && p.codigo && !p._info ? `<p class="span2 info small-text">No encontramos este código en la base pública. Escribí el nombre una sola vez y queda guardado.</p>` : ''}
-      <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required ${p._info ? '' : 'autofocus'} placeholder="Ej: Coca-Cola 500ml"></label>
+      <label class="span2">Nombre<input name="nombre" value="${esc(p.nombre)}" required  placeholder="Ej: Coca-Cola 500ml"></label>
       <label>Categoría<select name="categoria_id">${opt(categoriasOrden(), p.categoria_id)}</select></label>
       <label>Proveedor<select name="proveedor_id">${opt(all('proveedores'), p.proveedor_id, '— Sin proveedor —')}</select></label>
       <label>Código de barras ${p._conCodigo ? '' : '<small class="muted">(opcional)</small>'}<span class="picker-field"><input name="codigo" value="${esc(p.codigo)}" ${p._conCodigo ? 'required' : ''} placeholder="Si tiene más de uno, separalos con coma">${botonCamara('cod-cam')}</span></label>
       ${p._conCodigo ? '' : `<label class="check span2"><input type="checkbox" name="sin_codigo" ${!nuevo && noLlevaCodigo(p) ? 'checked' : ''}> Este producto no lleva código de barras <small class="muted">(hielo, sueltos… se vende a mano y no aparece en el aviso)</small></label>`}
       <label>Unidad<select name="unidad">${['u', 'pack', 'caja', 'kg', 'g', 'L'].map((u) => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <fieldset class="span2 price-box">
-        <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ${p._info ? 'autofocus' : ''}></label>
+        <label>Costo (lo que pagás)<input name="costo" type="number" inputmode="decimal" step="any" min="0" value="${p.costo}" required ></label>
         <label>% de ganancia<input name="margen" type="number" step="any" value="${p.margen}"></label>
         <label>Precio de venta<input name="precio" type="number" step="any" min="0" value="${p.precio}"></label>
         <p class="muted small-text span3" id="gan"></p>
@@ -461,7 +458,7 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
         if (!info) return toast('No encontramos ese código: escribí el nombre');
         nom.value = info.nombre;
         if (info.categoria_id) el.querySelector('[name=categoria_id]').value = info.categoria_id;
-        toast('Producto encontrado ✓'); el.querySelector('[name=costo]').focus();
+        toast('Producto encontrado ✓');
       };
       el.querySelector('.cod-cam')?.addEventListener('click', () => escanear({ titulo: 'Código del producto', onCode: completarDesdeCodigo }));
       el.querySelector('[name=codigo]').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.value.trim()) { e.preventDefault(); completarDesdeCodigo(e.target.value.trim()); } });
@@ -531,7 +528,7 @@ function modalAjuste(p, ctx) {
         <option value="consumo">Consumo propio (−)</option>
         <option value="venta">Venta no registrada (−)</option>
         <option value="conteo">Conté y hay exactamente…</option></select></label>
-      <label id="lbl-cant">Cantidad<input name="cant" type="number" step="any" min="0" required autofocus></label>
+      <label id="lbl-cant">Cantidad<input name="cant" type="number" step="any" min="0" required></label>
       <label>Nota<input name="nota" placeholder="Opcional"></label>
     </form>`,
     footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>',
@@ -615,7 +612,7 @@ export function abrirIngreso(prefill = {}, ctx) {
     body: `<div class="form-grid">
       <label>Proveedor<select id="prov"><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === prefill.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
       <label>Fecha<input type="date" id="fecha" value="${hoy()}" max="${hoy()}"></label>
-      <div class="span2"><input id="buscar" placeholder="Agregar producto (nombre o código)…" autofocus>
+      <div class="span2"><input id="buscar" placeholder="Agregar producto (nombre o código)…">
         <button class="link small-text" id="crear"><i data-ic="plus"></i>El producto no existe, crearlo</button></div>
     </div>
     <div id="lines"></div>

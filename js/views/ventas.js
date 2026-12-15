@@ -143,7 +143,7 @@ function formCategoria(cats, medios) {
   <div class="or-sep"><span>o por categoría</span></div>
   <div class="cat-grid">${cats.map((c) => `<button type="button" class="cat-btn ${c.id === st.cat ? 'on' : ''}" data-cat="${c.id}" style="--c:${esc(c.color)}">${esc(c.nombre)}</button>`).join('')}</div>
   <form id="f-cat" class="stack">
-    <label>Importe<input id="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" placeholder="$ 0" required autofocus></label>
+    <label>Importe<input id="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" placeholder="$ 0" required></label>
     ${vendChips()}
     <label>Forma de pago</label>${medioChips(medios, st.medio)}
     ${campoCliente(st.cliente, esFiado(st.medio))}
@@ -156,7 +156,6 @@ function bindCategoria(el, ctx) {
   el.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
     st.cat = b.dataset.cat;
     el.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b));
-    el.querySelector('#monto').focus();
   }));
   const monto = el.querySelector('#monto');
   el.querySelector('#deshacer-ult')?.addEventListener('click', async () => {
@@ -166,7 +165,6 @@ function bindCategoria(el, ctx) {
     st.ultimo = null; toast('Venta deshecha, el stock volvió'); ctx.refresh();
   });
   productPicker(el.querySelector('#scanq'), (p) => { el.querySelector('#scanq').value = ''; abrirVentaRapida(p, ctx); }, (codigo) => codigoDesconocido(codigo, ctx));
-  setTimeout(() => { if (!document.querySelector('.scan-bg')) monto.focus(); }, 0);
   el.querySelector('#f-cat').onsubmit = async (e) => {
     e.preventDefault();
     const m = toNum(monto.value);
@@ -185,7 +183,7 @@ function formProducto(medios) {
   const total = st.cart.reduce((a, l) => a + l.cant * l.precio, 0);
   return `<h3>Venta por producto</h3>
   <p class="muted small-text">Buscá por nombre o escaneá el código de barras. Se descuenta del stock automáticamente.</p>
-  <div><input id="buscar" placeholder="Buscar o escanear…" class="input-big" autofocus></div>
+  <div><input id="buscar" placeholder="Buscar o escanear…" class="input-big"></div>
   ${st.cart.length ? `<table class="table compact cart"><thead><tr><th>Producto</th><th>Cant.</th><th class="r">Precio</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
     ${st.cart.map((l, i) => {
       const p = byId('productos', l.id);
@@ -227,7 +225,6 @@ export async function codigoDesconocido(codigo, ctx) {
 
 function bindProducto(el, ctx) {
   const input = el.querySelector('#buscar');
-  setTimeout(() => { if (!document.querySelector('.scan-bg')) input.focus(); }, 0);
   productPicker(input, (p) => { sumarAlCarrito(p); ctx.refresh(); }, (codigo) => codigoDesconocido(codigo, ctx));
   el.querySelectorAll('[data-qty]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.qty].cant = toNum(i.value); ctx.refresh(); }));
   el.querySelectorAll('[data-precio]').forEach((i) => (i.onchange = () => { st.cart[+i.dataset.precio].precio = toNum(i.value); ctx.refresh(); }));
@@ -342,14 +339,14 @@ function abrirCarrito({ prod = null, ctx, editar = null }) {
       } });
       // ----- agregar a mano: producto por nombre o importe por categoría -----
       const manual = m.querySelector('.vr-manual');
-      m.querySelector('#vr-manual-btn').onclick = () => { manual.hidden = !manual.hidden; if (!manual.hidden) setTimeout(() => m.querySelector('#vr-buscar').focus(), 30); };
+      m.querySelector('#vr-manual-btn').onclick = () => { manual.hidden = !manual.hidden;  };
       productPicker(m.querySelector('#vr-buscar'), (p) => add(p), null);
       m.querySelectorAll('[data-vcat]').forEach((b) => (b.onclick = () => {
-        catSel = b.dataset.vcat; m.querySelectorAll('[data-vcat]').forEach((x) => x.classList.toggle('on', x === b)); m.querySelector('#vr-monto').focus();
+        catSel = b.dataset.vcat; m.querySelectorAll('[data-vcat]').forEach((x) => x.classList.toggle('on', x === b));
       }));
       const sumarCat = () => {
         const im = toNum(m.querySelector('#vr-monto').value);
-        if (!(im > 0)) { toast('Escribí el importe', 'err'); return m.querySelector('#vr-monto').focus(); }
+        if (!(im > 0)) return toast('Escribí el importe', 'err');
         lines.push({ id: null, cat: catSel, cant: 1, precio: im, nota: m.querySelector('#vr-nota').value.trim() });
         m.querySelector('#vr-monto').value = ''; m.querySelector('#vr-nota').value = '';
         toast(`+ ${money(im)} en ${catNombre(catSel)}`); draw();

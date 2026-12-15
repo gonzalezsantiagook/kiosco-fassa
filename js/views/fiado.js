@@ -122,7 +122,7 @@ function modalCobrar(id, ctx, after) {
     title: `Cobrar a ${c.nombre}`,
     body: `<form id="fpago" class="stack">
       <p>Debe <b>${money(s)}</b></p>
-      <label>¿Cuánto paga?<div class="input-btn"><input name="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" value="${s > 0 ? s : ''}" required autofocus>
+      <label>¿Cuánto paga?<div class="input-btn"><input name="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" value="${s > 0 ? s : ''}" required>
         <button type="button" class="btn" id="todo">Todo</button></div></label>
       <label>Forma de pago</label>${medioChips(medios, medio, 'p-medio')}
       <label>Nota (opcional)<input name="nota" placeholder="Ej: pagó la mitad, el resto el viernes"></label>
@@ -153,7 +153,7 @@ function modalAnotarFiado(id, after) {
     title: `Anotar fiado a ${c.nombre}`,
     body: `<form id="ffiar" class="stack">
       <p class="muted small-text">Para fiar productos con código, usá Vender con forma de pago Fiado (descuenta el stock). Acá se anota un importe.</p>
-      <label>Importe<input name="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" required autofocus placeholder="$ 0"></label>
+      <label>Importe<input name="monto" type="number" inputmode="decimal" step="any" min="0" class="input-big" required placeholder="$ 0"></label>
       <label>Categoría<select name="cat">${cats.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select></label>
       <label>Detalle<input name="detalle" placeholder="Ej: pan y leche"></label>
     </form>`,

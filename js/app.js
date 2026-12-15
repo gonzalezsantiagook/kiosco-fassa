@@ -39,7 +39,7 @@ function renderLogin(error = '') {
   app.innerHTML = `<div class="login-wrap"><form class="login" id="login">
     ${logoHTML({ size: 'lg' })}
     <p class="login-sub">Stock y caja</p>
-    <label>Usuario<input name="u" autocomplete="username" autocapitalize="none" required autofocus></label>
+    <label>Usuario<input name="u" autocomplete="username" autocapitalize="none" required></label>
     <label>Contraseña<input name="p" type="password" autocomplete="current-password" required></label>
     ${error ? `<p class="error">${esc(error)}</p>` : ''}
     <button class="btn primary big block" type="submit">Entrar</button></form></div>`;
@@ -69,6 +69,9 @@ function preguntarQuienAtiende() {
   });
 }
 
+// La rueda del mouse no cambia un campo numérico (si el cursor está adentro, el navegador sube/baja el número sin avisar).
+document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a?.type === 'number' && e.target === a) a.blur(); }, { passive: true });
+
 // Lector de código de barras USB: "escribe" muy rápido y termina con Enter.
 // Si se escanea fuera del buscador de productos (inicio, venta rápida, etc.),
 // el producto va directo al carrito de Vender.
@@ -93,6 +96,15 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault(); e.stopPropagation();
       if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
       productoPorCodigoFresco(code).then((p) => (p ? vr(p) : toast(`El código ${code} no está cargado`, 'err')));
+      return;
+    }
+    // ventanas para escanear códigos (revisar / asignar / producto nuevo): la pistola funciona sin hacer clic en el campo
+    const dest = [...modales].pop().querySelector('[data-scan-dest]');
+    if (dest && !dest.closest('[hidden]')) {
+      e.preventDefault(); e.stopPropagation();
+      if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
+      dest.value = code;
+      dest.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     }
     return;
   }

@@ -175,7 +175,7 @@ export function render(el, ctx) {
   el.querySelector('#cat').onchange = (e) => { st.cat = e.target.value; };
   el.querySelector('#prov').onchange = (e) => { st.prov = e.target.value; };
   el.querySelector('#margen').onchange = (e) => { st.margen = toNum(e.target.value); };
-  el.querySelector('#limpiar').onclick = () => { st.texto = ''; ta.value = ''; ta.focus(); };
+  el.querySelector('#limpiar').onclick = () => { st.texto = ''; ta.value = ''; };
   el.querySelector('#interpretar').onclick = () => {
     st.texto = ta.value;
     const items = interpretar(st.texto);

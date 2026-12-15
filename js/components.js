@@ -55,7 +55,7 @@ export function productPicker(input, onPick, onUnknown) {
       <span>${esc(p.nombre)} <small class="muted">${esc(catNombre(p.categoria_id))}</small></span>
       <span class="muted">${money(p.precio)} · stock ${num(p.stock)}</span></div>`).join('');
   };
-  const pick = (p) => { if (!p) return; input.value = ''; results = []; draw(); onPick(p); input.focus(); };
+  const pick = (p) => { if (!p) return; input.value = ''; results = []; draw(); onPick(p); };
 
   input.addEventListener('input', () => { results = buscarProductos(input.value); sel = 0; draw(); });
   input.addEventListener('keydown', (e) => {
@@ -70,7 +70,7 @@ export function productPicker(input, onPick, onUnknown) {
       if (pareceCodigo(v)) {
         input.value = ''; results = []; draw();
         productoPorCodigoFresco(v).then((p) => {
-          if (p) { onPick(p); input.focus(); } else if (onUnknown) onUnknown(v); else toast(`El código ${v} no está cargado`, 'err');
+          if (p) onPick(p); else if (onUnknown) onUnknown(v); else toast(`El código ${v} no está cargado`, 'err');
         });
         return;
       }

@@ -141,7 +141,7 @@ function provForm(p, ctx) {
   modal({
     title: p.id ? 'Editar proveedor' : 'Nuevo proveedor',
     body: `<form id="fpv" class="stack">
-      <label>Nombre<input name="nombre" value="${esc(p.nombre)}" required autofocus></label>
+      <label>Nombre<input name="nombre" value="${esc(p.nombre)}" required></label>
       <label>WhatsApp <small class="muted">(con código de área, ej: 2291 401234)</small><input name="telefono" value="${esc(p.telefono || '')}" inputmode="tel"></label>
       <label>Días de visita / entrega<input name="dias_visita" value="${esc(p.dias_visita || '')}" placeholder="Ej: martes y viernes"></label>
       <label>Notas<input name="notas" value="${esc(p.notas || '')}" placeholder="Ej: pedido mínimo, condiciones de pago"></label></form>`,

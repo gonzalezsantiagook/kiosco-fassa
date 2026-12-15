@@ -68,7 +68,6 @@ export function modal({ title, body, footer = '', wide = false, onMount }) {
   document.addEventListener('keydown', onKey);
   bg.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
   onMount?.(el, close);
-  setTimeout(() => el.querySelector('[autofocus]')?.focus(), 30);
   return { el, close };
 }
 

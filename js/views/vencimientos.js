@@ -43,7 +43,7 @@ export function render(el, ctx) {
     const l = byId('lotes', b.dataset.ret); const p = byId('productos', l.producto_id);
     modal({
       title: `Retirar · ${p?.nombre}`,
-      body: `<label>¿Cuántas unidades retirás? (se descuentan del stock como merma)<input id="c" type="number" step="any" min="0" value="${l.cantidad}" autofocus></label>`,
+      body: `<label>¿Cuántas unidades retirás? (se descuentan del stock como merma)<input id="c" type="number" step="any" min="0" value="${l.cantidad}"></label>`,
       footer: '<button class="btn ghost" data-close>Cancelar</button><button class="btn danger" data-save>Retirar</button>',
       onMount(m, close) {
         m.querySelector('[data-save]').onclick = (e) => busy(e.currentTarget, async () => {
@@ -61,7 +61,7 @@ function nuevoLote(ctx) {
   let prod = null;
   modal({
     title: 'Registrar vencimiento',
-    body: `<div class="stack"><label>Producto<div><input id="buscar" placeholder="Buscar producto…" autofocus></div></label>
+    body: `<div class="stack"><label>Producto<div><input id="buscar" placeholder="Buscar producto…"></div></label>
       <p id="sel" class="info" hidden></p>
       <label>Cantidad<input id="cant" type="number" step="any" min="0" value="1"></label>
       <label>Fecha de vencimiento<input id="venc" type="date" value="${addDays(hoy(), 30)}"></label></div>`,
