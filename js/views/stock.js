@@ -21,11 +21,15 @@ export function render(el, ctx) {
   if (st.filtro === 'sin') prods = prods.filter((p) => +p.stock <= 0);
   if (st.filtro === 'sincod') prods = prods.filter(faltaCodigo);
   if (st.filtro === 'dudoso') prods = prods.filter(productoDudoso);
+  if (st.filtro === 'raro') prods = prods.filter(precioRaro);
   const sinCodigo = base.filter(faltaCodigo).length;
   const dudosos = st.archivados ? 0 : base.filter(productoDudoso).length;
   const repetidos = codigosRepetidos();
-  const valCosto = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
-  const valVenta = base.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
+  const raros = st.archivados ? [] : base.filter(precioRaro);
+  // un precio imposible (ej. un código de barras metido en el precio) no infla los totales
+  const sano = base.filter((p) => !precioImposible(p));
+  const valCosto = sano.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.costo, 0);
+  const valVenta = sano.reduce((a, p) => a + Math.max(+p.stock, 0) * +p.precio, 0);
 
   el.innerHTML = `
   <div class="kpis">
@@ -43,13 +47,14 @@ export function render(el, ctx) {
   </div>
   ${repetidos.length ? `<div class="notice danger"><i data-ic="alert"></i><span><b>Hay códigos repetidos.</b> ${repetidos.map((r) => `${esc(r.codigo)}: ${r.productos.map((p) => esc(p.nombre)).join(' y ')}`).join(' · ')}. Abrí uno de los productos y corregí el código.</span></div>` : ''}
   ${sinCodigo && !st.archivados ? `<div class="notice"><i data-ic="scan"></i><span><b>${sinCodigo} producto${sinCodigo === 1 ? '' : 's'} sin código de barras.</b> Sin el código el escáner no los reconoce. Asignalos de corrido: aparece cada producto y lo escaneás. Si alguno no tiene código (hielo, sueltos), marcalo como <b>No lleva código</b> y deja de avisar.</span><button class="btn small primary" id="asignar-cod">Asignar códigos</button></div>` : ''}
+  ${raros.length ? `<div class="notice danger"><i data-ic="alert"></i><span><b>${raros.length === 1 ? 'Hay 1 producto con un precio o costo que no parece real' : `Hay ${raros.length} productos con precio o costo que no parecen reales`}:</b> ${raros.slice(0, 4).map((p) => `${esc(p.nombre)} (${money(p.precio)})`).join(', ')}${raros.length > 4 ? '…' : ''}. Puede ser un código de barras que se metió en el precio. Revisalos y corregilos.${raros.some(precioImposible) ? ' Mientras tanto no se suman a los totales de arriba.' : ''}</span><button class="btn small primary" data-f="raro">Ver</button></div>` : ''}
   ${dudosos ? `<div class="notice danger"><i data-ic="alert"></i><span><b>${dudosos} producto${dudosos === 1 ? '' : 's'} con un código que parece mal leído por la cámara.</b> Por eso al escanearlos puede decir que no existen. Revisalos una vez: aparece cada producto, lo escaneás y si el código no coincide se corrige solo.</span><button class="btn small primary" id="revisar-cod">Revisar códigos</button></div>` : ''}
   <section class="card">
     <div class="toolbar tight">
       <div class="picker-field"><input id="q" placeholder="Buscar por nombre o código" value="${esc(st.q)}">${botonCamara()}</div>
       <select id="cat"><option value="todas">Todas las categorías</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
       <div class="seg">
-        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock'], ['sincod', `Sin código (${sinCodigo})`], ...(dudosos ? [['dudoso', `Código dudoso (${dudosos})`]] : [])].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
+        ${[['todos', 'Todos'], ['bajo', 'Stock bajo'], ['sin', 'Sin stock'], ['sincod', `Sin código (${sinCodigo})`], ...(dudosos ? [['dudoso', `Código dudoso (${dudosos})`]] : []), ...(raros.length ? [['raro', `Precio raro (${raros.length})`]] : [])].map(([k, t]) => `<button data-f="${k}" class="${st.filtro === k ? 'on' : ''}">${t}</button>`).join('')}
       </div>
       <label class="inline small-text"><input type="checkbox" id="arch" ${st.archivados ? 'checked' : ''}> Ver archivados</label>
     </div>
@@ -516,6 +521,8 @@ export function productoForm(p, ctx, onSaved, prefill = {}) {
           controla_vencimiento: !!d.controla_vencimiento, notas: d.notas, activo: p.activo !== false,
         };
         if (p._conCodigo && !row.codigo) return toast('Falta el código de barras', 'err');
+        if (precioImposible(row)) return toast('El precio o el costo es demasiado grande: ¿se metió un código de barras? Corregilo', 'err');
+        if (precioRaro(row) && !(await confirmar(`El precio (${money(row.precio)}) es más de 15 veces el costo (${money(row.costo)}). ¿Está bien así?`, { ok: 'Sí, está bien' }))) return;
         if (row.codigo) await refrescarCatalogo().catch(() => {}); // validar contra lo último del servidor
         const vc = await validarOMover(row.codigo, nuevo ? null : p, row.nombre);
         if (!vc) return;
@@ -695,3 +702,8 @@ export function abrirIngreso(prefill = {}, ctx) {
     },
   });
 }
+
+// Precio o costo imposibles para un kiosco (típico: el código de barras quedó escrito en el campo).
+function precioImposible(p) { return +p.precio >= 1e7 || +p.costo >= 1e7; }
+// Además de imposibles: precio muchísimo mayor que el costo, que suele ser un error de tipeo.
+function precioRaro(p) { return precioImposible(p) || (+p.costo > 0 && +p.precio > 15 * +p.costo); }

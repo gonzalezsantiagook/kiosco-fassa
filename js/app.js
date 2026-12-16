@@ -105,6 +105,15 @@ document.addEventListener('keydown', (e) => {
       if (a?.tagName === 'INPUT' && a.value.endsWith(code)) a.value = a.value.slice(0, -code.length);
       dest.value = code;
       dest.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return;
+    }
+    // Cualquier otra ventana (ficha de producto, ingreso, etc.): el código NO se queda escrito en el
+    // campo donde estaba el cursor (así se metió un código en el precio de un producto).
+    if (a?.tagName === 'INPUT' && a.type !== 'search' && a.value.endsWith(code)) {
+      e.preventDefault(); e.stopPropagation();
+      a.value = a.value.slice(0, -code.length);
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+      toast(`Se leyó el código ${code} con el cursor en un campo: no se escribió ahí. Para el código usá su campo.`, 'err');
     }
     return;
   }
