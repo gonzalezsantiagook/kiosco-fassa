@@ -51,8 +51,12 @@ export function render(el, ctx) {
   el.innerHTML = `
   <div class="ped-layout">
     <section class="card ped-armar">
-      <div class="card-head"><h3>${arm.id ? 'Editando pedido' : 'Armar pedido'}</h3>
-        <label class="inline">Proveedor <select id="prov"><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === arm.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label></div>
+      <div class="card-head"><h3>${arm.id ? 'Editando pedido' : 'Armar pedido'}</h3></div>
+      <div class="ped-provs"><span class="muted">Proveedor:</span>
+        ${[...all('proveedores')].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => `<button type="button" class="chip-btn ${p.id === arm.proveedor_id ? 'on' : ''}" data-prov="${p.id}">${esc(p.nombre)}</button>`).join('')}
+        <button type="button" class="chip-btn" id="prov-mas">+ Nuevo proveedor</button>
+        <span class="ped-prov-nuevo" hidden><input id="prov-nombre" placeholder="Ej: Cecilia cigarrillos" maxlength="60"><button type="button" class="btn small primary" id="prov-ok">Agregar</button></span>
+      </div>
       <p class="muted small-text">1) Elegí una categoría · 2) Poné cuánto pedir de cada producto · 3) Abajo, guardalo con el día en que llega.</p>
       <div class="ped-cats">
         <button type="button" class="cat-btn ${st.cat === 'bajo' ? 'on' : ''}" data-pc="bajo" style="--c:var(--bad)">Stock bajo <small>(${bajos.length})</small></button>
@@ -76,7 +80,7 @@ export function render(el, ctx) {
         return `<div class="ped-card ${ll.cls === 'danger' ? 'atrasado' : ''} ${p.id === arm.id ? 'editando' : ''}">
           <div class="ped-card-top"><b>${esc(p.proveedor_id ? provNombre(p.proveedor_id) : 'Sin proveedor')}</b><span class="badge ${p.estado === 'enviado' ? 'info-b' : p.estado === 'recibido' ? 'ok' : ''}">${ESTADOS[p.estado] || esc(p.estado)}</span></div>
           <div><span class="badge ${ll.cls}">${ll.txt}</span></div>
-          <small class="muted">${(p.items || []).length} productos · ${+p.costo_total > 0 ? `costo ${money(p.costo_total)}` : `aprox. ${money(aprox)}`} · armado ${fmtDate(p.fecha)}</small>
+          <small class="muted">${(p.items || []).length} producto${(p.items || []).length === 1 ? '' : 's'} · ${+p.costo_total > 0 ? `costo ${money(p.costo_total)}` : `aprox. ${money(aprox)}`} · armado ${fmtDate(p.fecha)}</small>
           <div class="ped-card-acc">
             ${p.estado !== 'recibido' ? `<button class="btn small" data-ed="${p.id}"><i data-ic="edit"></i>Editar</button>
             <button class="btn small" data-wa="${p.id}"><i data-ic="send"></i>WhatsApp</button>
@@ -145,7 +149,23 @@ export function render(el, ctx) {
 
   dibujarLista(); dibujarResumen();
 
-  el.querySelector('#prov').onchange = (e) => { arm.proveedor_id = e.target.value || null; guardarBorrador(); };
+  // proveedor: un toque lo elige, otro toque lo saca
+  el.querySelectorAll('[data-prov]').forEach((b) => (b.onclick = () => {
+    arm.proveedor_id = arm.proveedor_id === b.dataset.prov ? null : b.dataset.prov; guardarBorrador();
+    el.querySelectorAll('[data-prov]').forEach((x) => x.classList.toggle('on', x.dataset.prov === arm.proveedor_id));
+  }));
+  const caja = el.querySelector('.ped-prov-nuevo');
+  el.querySelector('#prov-mas').onclick = () => { caja.hidden = !caja.hidden; };
+  const crearProv = (b) => busy(b, async () => {
+    const nombre = el.querySelector('#prov-nombre').value.trim().replace(/\s+/g, ' ');
+    if (!nombre) return toast('Escribí el nombre del proveedor', 'err');
+    const existe = all('proveedores').find((p) => p.nombre.trim().toLowerCase() === nombre.toLowerCase());
+    const prov = existe || (await insert('proveedores', { nombre }))[0];
+    arm.proveedor_id = prov.id; guardarBorrador();
+    toast(existe ? `${prov.nombre} ya estaba: quedó elegido` : `Proveedor ${prov.nombre} agregado ✓`); ctx.refresh();
+  });
+  el.querySelector('#prov-ok').onclick = (e) => crearProv(e.currentTarget);
+  el.querySelector('#prov-nombre').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); crearProv(el.querySelector('#prov-ok')); } };
   el.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => { st.cat = b.dataset.pc; st.q = ''; ctx.refresh(); }));
   el.querySelector('#pq').oninput = (e) => { st.q = e.target.value; dibujarLista(); };
   el.querySelector('#sugeridos')?.addEventListener('click', () => {

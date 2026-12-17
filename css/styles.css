@@ -126,6 +126,7 @@ main { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
 .vend-chip .ic { width: 18px; height: 18px; color: var(--brand); }
 .vend-chip.empty { border-color: var(--brand); color: var(--brand); }
 .view { padding: 1rem .9rem 2rem; max-width: 1240px; }
+@media (min-width: 1024px) { .view { max-width: none; } } /* en la compu se usa todo el ancho */
 
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: rgba(255,255,255,.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); height: calc(var(--tab-h) + var(--safe-b)); }
 .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); font: inherit; font-size: .72rem; font-weight: 500; border: 0; background: none; cursor: pointer; position: relative; }
@@ -606,3 +607,10 @@ td.acc { white-space: nowrap; }
 .ped-card-acc { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .ped-card-acc .icon-btn { margin-left: auto; }
 @media (max-width: 520px) { .ped-res-campos { grid-template-columns: 1fr; } .ped-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.ped-provs { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .2rem 0 .5rem; }
+.ped-provs > span { font-size: .9rem; margin-right: .2rem; }
+.ped-provs .chip-btn { min-height: 36px; padding: .3rem .8rem; }
+.ped-prov-nuevo { display: flex; gap: .4rem; align-items: center; }
+.ped-prov-nuevo input { width: 15rem; max-width: 60vw; min-height: 36px; padding: .3rem .7rem; }
+.ped-prov-nuevo[hidden] { display: none; }
