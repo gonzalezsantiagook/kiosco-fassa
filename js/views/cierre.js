@@ -1,4 +1,4 @@
-import { all, store, byId, insert, upsert, remove, moverStock, stockActual, anularMovimientos, categoriasOrden, productosActivos,
+import { all, store, byId, catDeVenta, insert, upsert, remove, moverStock, stockActual, anularMovimientos, categoriasOrden, productosActivos,
   catNombre, provNombre, esEfectivo, TIPOS_EGRESO, vendedorActual } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtLargo, round2, uid } from '../ui.js';
 import { esFiado, FIADO } from '../fiado.js';
@@ -47,8 +47,8 @@ export function render(el, ctx) {
     <div class="table-wrap"><table class="table compact">
       <thead><tr><th>Categoría</th>${medios.map((m) => `<th class="r">${esc(m)}</th>`).join('')}<th class="r">Total</th></tr></thead>
       <tbody>${cats.map((c) => `<tr><td><i class="dot" style="background:${esc(c.color)}"></i>${esc(c.nombre)}</td>
-        ${medios.map((m) => `<td class="r">${money(sum(ventas.filter((v) => v.categoria_id === c.id && v.medio_pago === m)))}</td>`).join('')}
-        <td class="r"><b>${money(sum(ventas.filter((v) => v.categoria_id === c.id)))}</b></td></tr>`).join('')}</tbody>
+        ${medios.map((m) => `<td class="r">${money(sum(ventas.filter((v) => catDeVenta(v) === c.id && v.medio_pago === m)))}</td>`).join('')}
+        <td class="r"><b>${money(sum(ventas.filter((v) => catDeVenta(v) === c.id)))}</b></td></tr>`).join('')}</tbody>
       <tfoot><tr><th>Total</th>${medios.map((m) => `<th class="r">${money(sum(ventas.filter((v) => v.medio_pago === m)))}</th>`).join('')}
         <th class="r">${money(sum(ventas))}</th></tr></tfoot>
     </table></div>

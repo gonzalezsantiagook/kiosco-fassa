@@ -58,6 +58,9 @@ export const byId = (t, id) => all(t).find((r) => r.id === id);
 export const productosActivos = () => all('productos').filter((p) => p.activo !== false)
   .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 export const categoriasOrden = () => [...all('categorias')].sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+// Categoría con la que se cuenta una venta: si es de un producto, la que el producto tiene AHORA
+// (si se le cambia la categoría en Stock, sus ventas pasan a la nueva); si no, la elegida al vender.
+export const catDeVenta = (v) => (v.producto_id && byId('productos', v.producto_id)?.categoria_id) || v.categoria_id || null;
 export const catNombre = (id) => byId('categorias', id)?.nombre || 'Sin categoría';
 export const catColor = (id) => byId('categorias', id)?.color || '#94a3b8';
 export const provNombre = (id) => byId('proveedores', id)?.nombre || 'Sin proveedor';

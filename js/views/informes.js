@@ -1,4 +1,4 @@
-import { all, store, byId, categoriasOrden, productosActivos, catNombre, catColor, esEfectivo } from '../store.js';
+import { all, store, byId, catDeVenta, categoriasOrden, productosActivos, catNombre, catColor, esEfectivo } from '../store.js';
 import { mediosVenta, totalAdeudado, deudores, fiadoDisponible } from '../fiado.js';
 import { esc, money, num, pct, hoy, addDays, startOfWeek, startOfMonth, endOfMonth, daysBetween, fmtDate, fmtShort, parseISO,
   DIAS, MESES, barChart, hBars, downloadCSV, round2 } from '../ui.js';
@@ -80,8 +80,8 @@ export function render(el, ctx) {
     return { label: DIAS[d], value: fechas.size ? t / fechas.size : 0 };
   });
 
-  const cats = categoriasOrden().map((c) => ({ label: c.nombre, color: c.color, value: sum(ventas.filter((v) => v.categoria_id === c.id)) }));
-  const sinCat = sum(ventas.filter((v) => !byId('categorias', v.categoria_id)));
+  const cats = categoriasOrden().map((c) => ({ label: c.nombre, color: c.color, value: sum(ventas.filter((v) => catDeVenta(v) === c.id)) }));
+  const sinCat = sum(ventas.filter((v) => !byId('categorias', catDeVenta(v))));
   if (sinCat) cats.push({ label: 'Sin categoría', value: sinCat });
   const vendMap = new Map(); ventas.forEach((v) => { const k = v.vendedor || 'Sin asignar'; vendMap.set(k, (vendMap.get(k) || 0) + +v.monto); });
   const vendRows = [...vendMap.entries()].sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ label: k, value: v }));
@@ -158,7 +158,7 @@ export function render(el, ctx) {
   el.querySelector('#hasta')?.addEventListener('change', (e) => { st.hasta = e.target.value; ctx.refresh(); });
   el.querySelector('#csv-ventas').onclick = () => downloadCSV(`ventas-${desde}-a-${hasta}.csv`, [
     ['Fecha', 'Categoría', 'Forma de pago', 'Importe', 'Producto', 'Cantidad', 'Vendedor', 'Nota'],
-    ...ventas.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((v) => [fmtDate(v.fecha), catNombre(v.categoria_id), v.medio_pago, v.monto,
+    ...ventas.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((v) => [fmtDate(v.fecha), catNombre(catDeVenta(v)), v.medio_pago, v.monto,
       byId('productos', v.producto_id)?.nombre || '', v.cantidad || '', v.vendedor || '', v.nota || '']),
   ]);
   el.querySelector('#csv-prod').onclick = () => downloadCSV(`productos-${desde}-a-${hasta}.csv`, [

@@ -1,4 +1,4 @@
-import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catColor, vendedorActual, setVendedor } from '../store.js';
+import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catDeVenta, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2, modal } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
 import { productoPorCodigo, productoPorCodigoFresco } from '../codigos.js';
@@ -18,7 +18,7 @@ export function render(el, ctx) {
   const total = ventas.reduce((a, v) => a + +v.monto, 0);
   const grupos = agruparCarritos(ventas);
   const gan = gananciaBruta(ventas);
-  const porCat = cats.map((c) => ({ c, v: ventas.filter((v) => v.categoria_id === c.id).reduce((a, v) => a + +v.monto, 0) }));
+  const porCat = cats.map((c) => ({ c, v: ventas.filter((v) => catDeVenta(v) === c.id).reduce((a, v) => a + +v.monto, 0) }));
   const porMedio = medios.map((m) => ({ m, v: ventas.filter((v) => v.medio_pago === m).reduce((a, v) => a + +v.monto, 0) }));
 
   const vendedores = store.ajustes.vendedores || [];
@@ -48,7 +48,7 @@ export function render(el, ctx) {
       <div class="list-scroll">${grupos.length ? `<table class="table compact"><tbody>${grupos.map((g) => { const v = g[0]; const tot = g.reduce((a, x) => a + +x.monto, 0); const cli = esFiado(v.medio_pago) && clienteDeVenta(v.id); return `
         <tr><td class="muted">${hora(v.created_at)}</td>
           <td><div class="ticket">${g.map((x) => x.producto_id
-            ? `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × ${esc(byId('productos', x.producto_id)?.nombre || x.nota)}</span>`
+            ? `<span><i class="dot" style="background:${esc(catColor(catDeVenta(x)))}"></i>${num(x.cantidad)} × ${esc(byId('productos', x.producto_id)?.nombre || x.nota)}</span>`
             : `<span><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${esc(catNombre(x.categoria_id))}${g.length > 1 ? ` · ${money(x.monto)}` : ''}${x.nota ? ` <small class="muted">${esc(x.nota)}</small>` : ''}</span>`).join('')}</div></td>
           <td><small>${esc(v.medio_pago)}${cli ? `: <b>${esc(cli.nombre)}</b>` : ''}${v.vendedor ? `<br><span class="muted">${esc(v.vendedor)}</span>` : ''}</small></td><td class="r"><b>${money(tot)}</b></td>
           <td class="acc"><button class="icon-btn" data-edit="${g.map((x) => x.id).join(',')}" title="Editar"><i data-ic="edit"></i></button><button class="icon-btn" data-del="${g.map((x) => x.id).join(',')}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`; }).join('')}</tbody></table>`
@@ -141,7 +141,7 @@ function ultimoEscaneado() {
   if (!v || v.fecha !== st.fecha) return '';
   const tot = vs.reduce((a, x) => a + +x.monto, 0);
   const item = (x) => { const p = byId('productos', x.producto_id); const bajo = p && +p.stock <= +(p.stock_minimo || 0);
-    return `<span class="small-text"><i class="dot" style="background:${esc(catColor(x.categoria_id))}"></i>${num(x.cantidad)} × <b>${esc(p?.nombre || x.nota)}</b> <span class="${bajo ? 'error' : 'muted'}">· quedan ${num(p?.stock)}</span></span>`; };
+    return `<span class="small-text"><i class="dot" style="background:${esc(catColor(catDeVenta(x)))}"></i>${num(x.cantidad)} × <b>${esc(p?.nombre || x.nota)}</b> <span class="${bajo ? 'error' : 'muted'}">· quedan ${num(p?.stock)}</span></span>`; };
   return `<div class="ult-scan">
     <div class="ult-main"><small class="muted">Última venta · ${hora(v.created_at)}</small>
       <div class="ticket">${vs.map(item).join('')}</div>
