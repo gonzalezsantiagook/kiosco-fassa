@@ -134,6 +134,7 @@ async function manejarCodigo(code) {
   const p = await productoPorCodigoFresco(code); // si no está acá, se consulta al servidor antes de decir que no existe
   if (r === 'stock') return stock.nuevoDesdeCodigo(code, ctx);
   if (r === 'ventas') return p ? ventas.escaneado(p, ctx) : ventas.codigoDesconocido(code, ctx);
+  if (r === 'pedidos' && p) return pedidos.escaneado(p, ctx);
   return ventas.escaneoUniversal(code, ctx);
 }
 

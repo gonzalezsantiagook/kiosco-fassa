@@ -1,78 +1,207 @@
-import { all, store, byId, insert, update, remove, productosActivos, stockBajo, cantidadSugerida, provNombre, catNombre } from '../store.js';
-import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtDate } from '../ui.js';
-import { productPicker } from '../components.js';
+import { all, store, byId, insert, update, remove, productosActivos, stockBajo, cantidadSugerida, provNombre, catNombre, catColor, categoriasOrden } from '../store.js';
+import { esc, money, num, hoy, toNum, toast, busy, confirmar, modal, fmtDate, DIAS, round2 } from '../ui.js';
 import { abrirIngreso } from './stock.js';
 
-const ESTADOS = { borrador: 'Armando', enviado: 'Enviado', recibido: 'Recibido' };
-const st = { estado: 'activos' };
+const ESTADOS = { borrador: 'Armado', enviado: 'Enviado', recibido: 'Recibido' };
+const BORRADOR_KEY = 'kiosco_pedido_armando';
+// cat: 'bajo' (stock bajo) | 'todas' | id de categoría
+const st = { cat: 'bajo', q: '', ver: 'pendientes' };
+
+// Pedido que se está armando (queda guardado en este dispositivo hasta que se guarde o se vacíe).
+let arm = cargarBorrador();
+function nuevoBorrador() { return { id: null, proveedor_id: null, llega: '', costo_total: '', notas: '', items: [] }; }
+function cargarBorrador() { try { return { ...nuevoBorrador(), ...JSON.parse(localStorage.getItem(BORRADOR_KEY) || 'null') }; } catch { return nuevoBorrador(); } }
+function guardarBorrador() { try { localStorage.setItem(BORRADOR_KEY, JSON.stringify(arm)); } catch { /* */ } }
+
+const cantDe = (id) => arm.items.find((i) => i.producto_id === id)?.cantidad || 0;
+function setCant(p, cant) {
+  cant = Math.max(round2(cant) || 0, 0);
+  const i = arm.items.findIndex((x) => x.producto_id === p.id);
+  if (!cant) { if (i >= 0) arm.items.splice(i, 1); }
+  else if (i >= 0) arm.items[i].cantidad = cant;
+  else arm.items.push({ producto_id: p.id, nombre: p.nombre, cantidad: cant, costo: +p.costo || 0 });
+  guardarBorrador();
+}
+const costoAprox = (items) => items.reduce((a, i) => a + (+i.cantidad || 0) * (+i.costo || 0), 0);
+
+// "Llega hoy", "llega mañana", "llega el jueves 19/12", "atrasado 2 días"
+function llegada(p) {
+  if (p.estado === 'recibido') return { txt: p.recibido_fecha ? `Recibido ${fmtDate(p.recibido_fecha)}` : 'Recibido', cls: 'ok' };
+  if (!p.llega) return { txt: 'Sin fecha de llegada', cls: '' };
+  const dias = Math.round((new Date(p.llega + 'T12:00') - new Date(hoy() + 'T12:00')) / 864e5);
+  const dia = `${DIAS[new Date(p.llega + 'T12:00').getDay()].toLowerCase()} ${p.llega.slice(8, 10)}/${p.llega.slice(5, 7)}`;
+  if (dias < 0) return { txt: `Atrasado ${-dias} día${dias === -1 ? '' : 's'} (era el ${dia})`, cls: 'danger' };
+  if (dias === 0) return { txt: 'Llega hoy', cls: 'warn' };
+  if (dias === 1) return { txt: `Llega mañana (${dia})`, cls: 'info-b' };
+  return { txt: `Llega el ${dia}`, cls: '' };
+}
 
 export function render(el, ctx) {
-  const bajos = productosActivos().filter(stockBajo);
-  const grupos = new Map();
-  bajos.forEach((p) => { const k = p.proveedor_id || ''; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); });
-  const enPedido = new Set(all('pedidos').filter((p) => p.estado !== 'recibido').flatMap((p) => (p.items || []).map((i) => i.producto_id)));
+  const prods = productosActivos();
+  const cats = categoriasOrden();
+  const bajos = prods.filter(stockBajo);
+  if (st.cat !== 'bajo' && st.cat !== 'todas' && !byId('categorias', st.cat)) st.cat = 'bajo';
+  const enOtro = new Map();
+  all('pedidos').filter((p) => p.estado !== 'recibido' && p.id !== arm.id).forEach((p) => (p.items || []).forEach((i) => enOtro.set(i.producto_id, p)));
 
-  let pedidos = [...all('pedidos')].sort((a, b) => (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at));
-  if (st.estado === 'activos') pedidos = pedidos.filter((p) => p.estado !== 'recibido');
-  if (st.estado === 'recibido') pedidos = pedidos.filter((p) => p.estado === 'recibido').slice(0, 50);
+  let pedidos = [...all('pedidos')].sort((a, b) => (a.estado === 'recibido') - (b.estado === 'recibido')
+    || (a.llega || '9999').localeCompare(b.llega || '9999') || (b.fecha + b.created_at).localeCompare(a.fecha + a.created_at));
+  pedidos = st.ver === 'pendientes' ? pedidos.filter((p) => p.estado !== 'recibido') : pedidos.filter((p) => p.estado === 'recibido').reverse().slice(0, 40);
 
   el.innerHTML = `
-  <section class="card">
-    <div class="card-head"><h3>Sugerencia de pedido <span class="badge warn">${bajos.length} productos con stock bajo</span></h3>
-      <button class="btn" id="nuevo"><i data-ic="plus"></i>Pedido vacío</button></div>
-    <p class="muted small-text">Productos que están en su stock mínimo o por debajo, agrupados por proveedor. La cantidad sugerida completa hasta el "stock ideal" (o el doble del mínimo).</p>
-    ${bajos.length ? [...grupos.entries()].map(([prov, ps]) => `
-      <div class="sug-group">
-        <div class="card-head"><h4>${esc(prov ? provNombre(prov) : 'Sin proveedor asignado')} <small class="muted">${byId('proveedores', prov)?.dias_visita ? '· visita ' + esc(byId('proveedores', prov).dias_visita) : ''}</small></h4>
-          <button class="btn small primary" data-crear="${prov}">Crear pedido con estos</button></div>
-        <div class="table-wrap"><table class="table compact"><thead><tr><th></th><th>Producto</th><th class="r">Stock</th><th class="r">Mín.</th><th class="r">Pedir</th></tr></thead><tbody>
-        ${ps.map((p) => `<tr><td><input type="checkbox" data-sel="${prov}" value="${p.id}" ${enPedido.has(p.id) ? '' : 'checked'}></td>
-          <td>${esc(p.nombre)} ${enPedido.has(p.id) ? '<small class="badge">ya en un pedido</small>' : ''}<br><small class="muted">${esc(catNombre(p.categoria_id))}</small></td>
-          <td class="r"><span class="badge ${+p.stock <= 0 ? 'danger' : 'warn'}">${num(p.stock)}</span></td><td class="r">${num(p.stock_minimo)}</td>
-          <td class="r"><input type="number" class="qty" min="0" step="any" data-q="${p.id}" value="${cantidadSugerida(p)}"></td></tr>`).join('')}
-        </tbody></table></div>
-      </div>`).join('') : '<p class="muted">No hay productos con stock bajo </p>'}
-  </section>
+  <div class="ped-layout">
+    <section class="card ped-armar">
+      <div class="card-head"><h3>${arm.id ? 'Editando pedido' : 'Armar pedido'}</h3>
+        <label class="inline">Proveedor <select id="prov"><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === arm.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label></div>
+      <p class="muted small-text">1) Elegí una categoría · 2) Poné cuánto pedir de cada producto · 3) Abajo, guardalo con el día en que llega.</p>
+      <div class="ped-cats">
+        <button type="button" class="cat-btn ${st.cat === 'bajo' ? 'on' : ''}" data-pc="bajo" style="--c:var(--bad)">Stock bajo <small>(${bajos.length})</small></button>
+        ${cats.map((c) => { const n = arm.items.filter((i) => byId('productos', i.producto_id)?.categoria_id === c.id).length;
+          return `<button type="button" class="cat-btn ${st.cat === c.id ? 'on' : ''}" data-pc="${c.id}" style="--c:${esc(c.color)}">${esc(c.nombre)}${n ? ` <span class="badge info-b">${n}</span>` : ''}</button>`; }).join('')}
+        <button type="button" class="cat-btn ${st.cat === 'todas' ? 'on' : ''}" data-pc="todas" style="--c:var(--ink2)">Todos</button>
+      </div>
+      <div class="ped-tools">
+        <input type="search" id="pq" placeholder="Buscar en esta lista… (o escaneá el producto)" value="${esc(st.q)}">
+        ${st.cat === 'bajo' ? '<button class="btn small" id="sugeridos">Sumar lo sugerido</button>' : ''}
+      </div>
+      <div class="ped-lista" id="lista"></div>
+      <div class="ped-resumen" id="resumen"></div>
+    </section>
 
-  <section class="card">
-    <div class="card-head"><h3>Pedidos</h3>
-      <div class="seg">${[['activos', 'Pendientes'], ['recibido', 'Recibidos'], ['todos', 'Todos']].map(([k, t]) => `<button data-est="${k}" class="${st.estado === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-    ${pedidos.length ? `<div class="pedidos">${pedidos.map((p) => {
-      const total = (p.items || []).reduce((a, i) => a + i.cantidad * (i.costo || 0), 0);
-      return `<div class="pedido">
-        <div><b>${esc(provNombre(p.proveedor_id))}</b> <span class="badge ${p.estado === 'recibido' ? 'ok' : p.estado === 'enviado' ? 'info-b' : ''}">${ESTADOS[p.estado] || p.estado}</span><br>
-        <small class="muted">${fmtDate(p.fecha)} · ${(p.items || []).length} productos · aprox. ${money(total)}${p.recibido_fecha ? ' · recibido ' + fmtDate(p.recibido_fecha) : ''}</small></div>
-        <div class="nowrap">
-          ${p.estado !== 'recibido' ? `<button class="btn small" data-wa="${p.id}"><i data-ic="send"></i>WhatsApp</button>
-          <button class="btn small" data-ed="${p.id}"><i data-ic="edit"></i> Editar</button>
-          <button class="btn small primary" data-rec="${p.id}"><i data-ic="inbox"></i>Recibir</button>` : `<button class="btn small" data-ed="${p.id}">Ver</button>`}
-          <button class="icon-btn" data-del="${p.id}" title="Borrar"><i data-ic="trash"></i></button>
-        </div></div>`;
-    }).join('')}</div>` : '<p class="muted">No hay pedidos.</p>'}
-  </section>`;
+    <section class="card ped-armados">
+      <div class="card-head"><h3>Pedidos armados</h3>
+        <div class="seg">${[['pendientes', 'Por llegar'], ['recibidos', 'Recibidos']].map(([k, t]) => `<button data-ver="${k}" class="${st.ver === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      ${pedidos.length ? pedidos.map((p) => {
+        const ll = llegada(p); const aprox = costoAprox(p.items || []);
+        return `<div class="ped-card ${ll.cls === 'danger' ? 'atrasado' : ''} ${p.id === arm.id ? 'editando' : ''}">
+          <div class="ped-card-top"><b>${esc(p.proveedor_id ? provNombre(p.proveedor_id) : 'Sin proveedor')}</b><span class="badge ${p.estado === 'enviado' ? 'info-b' : p.estado === 'recibido' ? 'ok' : ''}">${ESTADOS[p.estado] || esc(p.estado)}</span></div>
+          <div><span class="badge ${ll.cls}">${ll.txt}</span></div>
+          <small class="muted">${(p.items || []).length} productos · ${+p.costo_total > 0 ? `costo ${money(p.costo_total)}` : `aprox. ${money(aprox)}`} · armado ${fmtDate(p.fecha)}</small>
+          <div class="ped-card-acc">
+            ${p.estado !== 'recibido' ? `<button class="btn small" data-ed="${p.id}"><i data-ic="edit"></i>Editar</button>
+            <button class="btn small" data-wa="${p.id}"><i data-ic="send"></i>WhatsApp</button>
+            <button class="btn small primary" data-rec="${p.id}"><i data-ic="inbox"></i>Llegó</button>` : `<button class="btn small" data-verp="${p.id}">Ver</button>`}
+            <button class="icon-btn" data-del="${p.id}" title="Borrar"><i data-ic="trash"></i></button>
+          </div></div>`;
+      }).join('') : `<p class="muted">${st.ver === 'pendientes' ? 'No hay pedidos por llegar. Armá uno a la izquierda.' : 'Todavía no se recibió ningún pedido.'}</p>`}
+    </section>
+  </div>`;
 
-  el.querySelector('#nuevo').onclick = () => editarPedido({ fecha: hoy(), proveedor_id: null, estado: 'borrador', items: [], notas: '' }, ctx);
-  el.querySelectorAll('[data-est]').forEach((b) => (b.onclick = () => { st.estado = b.dataset.est; ctx.refresh(); }));
-  el.querySelectorAll('[data-crear]').forEach((b) => (b.onclick = () => busy(b, async () => {
-    const prov = b.dataset.crear;
-    const items = [...el.querySelectorAll(`[data-sel="${prov}"]:checked`)].map((c) => {
-      const p = byId('productos', c.value);
-      return { producto_id: p.id, nombre: p.nombre, cantidad: toNum(el.querySelector(`[data-q="${p.id}"]`).value), costo: +p.costo };
-    }).filter((i) => i.cantidad > 0);
-    if (!items.length) return toast('Seleccioná al menos un producto', 'err');
-    const [ped] = await insert('pedidos', { fecha: hoy(), proveedor_id: prov || null, estado: 'borrador', items, notas: '' });
-    toast('Pedido creado ✓'); ctx.refresh(); editarPedido(ped, ctx);
-  })));
-  el.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => editarPedido(byId('pedidos', b.dataset.ed), ctx)));
+  // ---- lista de productos de la categoría elegida ----
+  const lista = el.querySelector('#lista');
+  const dibujarLista = () => {
+    const q = st.q.trim().toLowerCase();
+    let ps = st.cat === 'bajo' ? bajos : st.cat === 'todas' ? prods : prods.filter((p) => p.categoria_id === st.cat);
+    if (q) ps = ps.filter((p) => p.nombre.toLowerCase().includes(q) || String(p.codigo || '').includes(q));
+    // primero lo que falta, después por nombre
+    ps = [...ps].sort((a, b) => stockBajo(b) - stockBajo(a) || a.nombre.localeCompare(b.nombre));
+    lista.innerHTML = ps.length ? ps.slice(0, 300).map((p) => {
+      const c = cantDe(p.id); const bajo = stockBajo(p); const otro = enOtro.get(p.id);
+      return `<div class="ped-row ${c ? 'on' : ''}" data-row="${p.id}">
+        <div class="ped-nom"><b>${esc(p.nombre)}</b>
+          <small class="muted">${st.cat === 'bajo' || st.cat === 'todas' ? `<i class="dot" style="background:${esc(catColor(p.categoria_id))}"></i>${esc(catNombre(p.categoria_id))} · ` : ''}stock <span class="badge ${+p.stock <= 0 ? 'danger' : bajo ? 'warn' : ''}">${num(p.stock)}</span> mín. ${num(p.stock_minimo)}${bajo ? ` · sugerido ${num(cantidadSugerida(p))}` : ''}${+p.costo ? ` · ${money(p.costo)} c/u` : ''}${otro ? ` · <span class="badge">ya en otro pedido</span>` : ''}</small></div>
+        <div class="ped-qty"><button type="button" class="icon-btn" data-menos="${p.id}" aria-label="Menos">−</button>
+          <input type="number" min="0" step="any" inputmode="decimal" data-q="${p.id}" value="${c || ''}" placeholder="0">
+          <button type="button" class="icon-btn" data-mas="${p.id}" aria-label="Más">+</button></div>
+      </div>`;
+    }).join('') : `<p class="muted">${st.cat === 'bajo' ? 'No hay productos con stock bajo.' : 'No hay productos en esta lista.'}</p>`;
+    lista.querySelectorAll('[data-q]').forEach((i) => (i.onchange = () => { setCant(byId('productos', i.dataset.q), toNum(i.value)); fila(i.dataset.q); dibujarResumen(); }));
+    lista.querySelectorAll('[data-mas]').forEach((b) => (b.onclick = () => {
+      const p = byId('productos', b.dataset.mas); const c = cantDe(p.id);
+      setCant(p, c ? c + 1 : (stockBajo(p) ? cantidadSugerida(p) : 1)); fila(p.id); dibujarResumen();
+    }));
+    lista.querySelectorAll('[data-menos]').forEach((b) => (b.onclick = () => { const p = byId('productos', b.dataset.menos); setCant(p, cantDe(p.id) - 1); fila(p.id); dibujarResumen(); }));
+  };
+  const fila = (id) => { const r = lista.querySelector(`[data-row="${id}"]`); if (!r) return; const c = cantDe(id); r.classList.toggle('on', !!c); r.querySelector('[data-q]').value = c || ''; };
+
+  // ---- resumen del pedido + guardar ----
+  const resumen = el.querySelector('#resumen');
+  const dibujarResumen = () => {
+    const aprox = costoAprox(arm.items);
+    resumen.innerHTML = `
+      <div class="ped-res-head"><b>${arm.items.length ? `${arm.items.length} producto${arm.items.length === 1 ? '' : 's'} en el pedido` : 'El pedido está vacío'}</b>
+        ${arm.items.length ? `<span class="muted">costo aprox. <b>${money(aprox)}</b></span>` : ''}</div>
+      ${arm.items.length ? `<details class="ped-items"><summary class="muted">Ver lo que va en el pedido</summary>
+        <ul>${arm.items.map((i) => `<li>${num(i.cantidad)} × ${esc(byId('productos', i.producto_id)?.nombre || i.nombre)} <button type="button" class="icon-btn" data-quitar="${i.producto_id}" title="Quitar"><i data-ic="close"></i></button></li>`).join('')}</ul></details>` : ''}
+      <div class="ped-res-campos">
+        <label>¿Qué día llega?<input type="date" id="llega" value="${esc(arm.llega || '')}" min="${hoy()}"></label>
+        <label>Costo total del pedido <small class="muted">(opcional)</small><input type="number" id="costo-total" min="0" step="any" inputmode="decimal" value="${esc(arm.costo_total ?? '')}" placeholder="${aprox ? Math.round(aprox) : ''}"></label>
+        <label class="span2">Notas para el proveedor <small class="muted">(opcional)</small><input id="notas" value="${esc(arm.notas || '')}"></label>
+      </div>
+      <div class="ped-res-acc">
+        <button class="btn ghost" id="vaciar" ${arm.items.length || arm.id ? '' : 'disabled'}>${arm.id ? 'Cancelar edición' : 'Vaciar'}</button>
+        <button class="btn primary" id="guardar" ${arm.items.length ? '' : 'disabled'}><i data-ic="check"></i>${arm.id ? 'Guardar cambios' : 'Guardar pedido'}</button>
+      </div>`;
+    resumen.querySelector('#llega').onchange = (e) => { arm.llega = e.target.value; guardarBorrador(); };
+    resumen.querySelector('#costo-total').onchange = (e) => { arm.costo_total = e.target.value === '' ? '' : toNum(e.target.value); guardarBorrador(); };
+    resumen.querySelector('#notas').onchange = (e) => { arm.notas = e.target.value; guardarBorrador(); };
+    resumen.querySelectorAll('[data-quitar]').forEach((b) => (b.onclick = () => { setCant(byId('productos', b.dataset.quitar) || { id: b.dataset.quitar }, 0); fila(b.dataset.quitar); dibujarResumen(); }));
+    resumen.querySelector('#vaciar').onclick = async () => {
+      if (arm.items.length && !await confirmar(arm.id ? '¿Salir sin guardar los cambios del pedido?' : '¿Vaciar el pedido que estás armando?', { ok: arm.id ? 'Salir' : 'Vaciar', danger: !arm.id })) return;
+      arm = nuevoBorrador(); guardarBorrador(); ctx.refresh();
+    };
+    resumen.querySelector('#guardar').onclick = (e) => busy(e.currentTarget, () => guardarPedido(ctx));
+  };
+
+  dibujarLista(); dibujarResumen();
+
+  el.querySelector('#prov').onchange = (e) => { arm.proveedor_id = e.target.value || null; guardarBorrador(); };
+  el.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => { st.cat = b.dataset.pc; st.q = ''; ctx.refresh(); }));
+  el.querySelector('#pq').oninput = (e) => { st.q = e.target.value; dibujarLista(); };
+  el.querySelector('#sugeridos')?.addEventListener('click', () => {
+    let n = 0;
+    bajos.forEach((p) => { if (!cantDe(p.id) && !enOtro.has(p.id)) { setCant(p, cantidadSugerida(p)); n++; } });
+    toast(n ? `${n} productos sumados con la cantidad sugerida` : 'Ya estaban todos (o están en otro pedido)'); dibujarLista(); dibujarResumen();
+  });
+  el.querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => { st.ver = b.dataset.ver; ctx.refresh(); }));
+  el.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = async () => {
+    const p = byId('pedidos', b.dataset.ed);
+    if (arm.items.length && arm.id !== p.id && !await confirmar('Tenés otro pedido a medio armar. ¿Dejarlo de lado y editar este?', { ok: 'Editar este' })) return;
+    arm = { id: p.id, proveedor_id: p.proveedor_id, llega: p.llega || '', costo_total: p.costo_total ?? '', notas: p.notas || '', items: (p.items || []).map((i) => ({ ...i })) };
+    guardarBorrador(); st.cat = 'todas'; st.q = ''; ctx.refresh();
+    el.querySelector('.ped-armar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('Pedido cargado a la izquierda para editarlo');
+  }));
   el.querySelectorAll('[data-wa]').forEach((b) => (b.onclick = () => enviarWhatsApp(byId('pedidos', b.dataset.wa), ctx)));
   el.querySelectorAll('[data-rec]').forEach((b) => (b.onclick = () => {
     const p = byId('pedidos', b.dataset.rec);
     abrirIngreso({ proveedor_id: p.proveedor_id, items: p.items, pedido_id: p.id }, ctx);
   }));
+  el.querySelectorAll('[data-verp]').forEach((b) => (b.onclick = () => verPedido(byId('pedidos', b.dataset.verp))));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!await confirmar('¿Borrar este pedido?', { danger: true, ok: 'Borrar' })) return;
-    await busy(null, () => remove('pedidos', b.dataset.del)); ctx.refresh();
+    await busy(null, () => remove('pedidos', b.dataset.del));
+    if (arm.id === b.dataset.del) { arm = nuevoBorrador(); guardarBorrador(); }
+    ctx.refresh();
   }));
+}
+
+async function guardarPedido(ctx) {
+  const items = arm.items.filter((i) => i.cantidad > 0).map((i) => ({ ...i, costo: +byId('productos', i.producto_id)?.costo || +i.costo || 0 }));
+  if (!items.length) return toast('El pedido está vacío', 'err');
+  if (!arm.llega && !await confirmar('No pusiste qué día llega. ¿Guardarlo igual?', { ok: 'Guardar sin fecha' })) return;
+  const row = { proveedor_id: arm.proveedor_id || null, items, notas: arm.notas || '', llega: arm.llega || null, costo_total: arm.costo_total === '' || arm.costo_total == null ? null : +arm.costo_total };
+  try {
+    if (arm.id) await update('pedidos', arm.id, row);
+    else await insert('pedidos', { ...row, fecha: hoy(), estado: 'borrador' });
+  } catch (e) {
+    // la base todavía no tiene las columnas nuevas: se guarda igual, sin fecha ni costo
+    if (!/llega|costo_total|column|schema cache/i.test(e.message || '')) throw e;
+    const { llega, costo_total, ...sin } = row;
+    if (arm.id) await update('pedidos', arm.id, sin); else await insert('pedidos', { ...sin, fecha: hoy(), estado: 'borrador' });
+    toast('Pedido guardado, pero sin fecha ni costo: falta correr la migración 5 en Supabase', 'err');
+    arm = nuevoBorrador(); guardarBorrador(); ctx.refresh(); return;
+  }
+  toast(arm.id ? 'Pedido actualizado ✓' : 'Pedido guardado ✓');
+  arm = nuevoBorrador(); guardarBorrador(); st.ver = 'pendientes'; ctx.refresh();
+}
+
+// Escaneo con la pistola o la cámara estando en Pedidos: suma ese producto al pedido que se arma.
+export function escaneado(p, ctx) {
+  setCant(p, cantDe(p.id) ? cantDe(p.id) + 1 : (stockBajo(p) ? cantidadSugerida(p) : 1));
+  if (p.categoria_id && st.cat !== 'bajo' && st.cat !== 'todas') st.cat = p.categoria_id;
+  toast(`${p.nombre}: ${num(cantDe(p.id))} en el pedido`);
+  ctx.refresh();
 }
 
 function textoPedido(p) {
@@ -98,51 +227,15 @@ async function enviarWhatsApp(p, ctx) {
   }
 }
 
-function editarPedido(ped, ctx) {
-  const items = (ped.items || []).map((i) => ({ ...i }));
-  const soloVer = ped.estado === 'recibido';
+function verPedido(ped) {
+  const items = ped.items || [];
   modal({
-    title: soloVer ? 'Pedido recibido' : (ped.id ? 'Editar pedido' : 'Nuevo pedido'), wide: true,
-    body: `<div class="form-grid">
-      <label>Proveedor<select id="prov" ${soloVer ? 'disabled' : ''}><option value="">— Sin proveedor —</option>${all('proveedores').map((p) => `<option value="${p.id}" ${p.id === ped.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
-      <label>Estado<select id="estado" ${soloVer ? 'disabled' : ''}>${Object.entries(ESTADOS).filter(([k]) => soloVer || k !== 'recibido').map(([k, t]) => `<option value="${k}" ${k === ped.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      ${soloVer ? '' : '<div class="span2"><input id="buscar" placeholder="Agregar producto…"></div>'}
-    </div>
-    <div id="items"></div>
-    <label>Notas para el proveedor<textarea id="notas" rows="2" ${soloVer ? 'disabled' : ''}>${esc(ped.notas || '')}</textarea></label>
-    <details><summary class="muted">Vista previa del mensaje</summary><pre id="preview" class="preview"></pre></details>`,
-    footer: soloVer ? '<button class="btn" data-close>Cerrar</button>'
-      : '<button class="btn ghost" id="copiar"><i data-ic="copy"></i>Copiar texto</button><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>',
-    onMount(el, close) {
-      const current = () => ({ ...ped, proveedor_id: el.querySelector('#prov').value || null, estado: el.querySelector('#estado').value, notas: el.querySelector('#notas').value, items });
-      const draw = () => {
-        const total = items.reduce((a, i) => a + i.cantidad * (i.costo || 0), 0);
-        el.querySelector('#items').innerHTML = items.length ? `<table class="table compact"><thead><tr><th>Producto</th><th class="r">Stock</th><th>Cantidad</th><th class="r">Costo aprox.</th><th></th></tr></thead><tbody>
-          ${items.map((i, n) => `<tr><td>${esc(byId('productos', i.producto_id)?.nombre || i.nombre)}</td><td class="r">${num(byId('productos', i.producto_id)?.stock)}</td>
-          <td><input type="number" class="qty" min="0" step="any" data-n="${n}" value="${i.cantidad}" ${soloVer ? 'disabled' : ''}></td>
-          <td class="r">${money(i.cantidad * (i.costo || 0))}</td><td>${soloVer ? '' : `<button class="icon-btn" data-rm="${n}"><i data-ic="close"></i></button>`}</td></tr>`).join('')}
-          </tbody><tfoot><tr><th colspan="3">Total aproximado</th><th class="r">${money(total)}</th><th></th></tr></tfoot></table>` : '<p class="muted">Sin productos todavía.</p>';
-        el.querySelectorAll('[data-n]').forEach((i) => (i.onchange = () => { items[+i.dataset.n].cantidad = toNum(i.value); draw(); }));
-        el.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { items.splice(+b.dataset.rm, 1); draw(); }));
-        el.querySelector('#preview').textContent = textoPedido(current());
-      };
-      draw();
-      if (soloVer) return;
-      el.querySelector('#notas').oninput = draw;
-      productPicker(el.querySelector('#buscar'), (p) => {
-        const i = items.find((x) => x.producto_id === p.id);
-        if (i) i.cantidad++; else items.push({ producto_id: p.id, nombre: p.nombre, cantidad: cantidadSugerida(p), costo: +p.costo });
-        draw();
-      });
-      el.querySelector('#copiar').onclick = async () => {
-        try { await navigator.clipboard.writeText(textoPedido(current())); toast('Texto copiado'); } catch { toast('No se pudo copiar', 'err'); }
-      };
-      el.querySelector('[data-save]').onclick = (e) => busy(e.currentTarget, async () => {
-        const c = current();
-        const row = { fecha: c.fecha || hoy(), proveedor_id: c.proveedor_id, estado: c.estado, items: c.items.filter((i) => i.cantidad > 0), notas: c.notas };
-        if (ped.id) await update('pedidos', ped.id, row); else await insert('pedidos', row);
-        toast('Pedido guardado ✓'); close(); ctx.refresh();
-      });
-    },
+    title: `Pedido ${ped.proveedor_id ? 'de ' + provNombre(ped.proveedor_id) : 'recibido'}`, wide: true,
+    body: `<p class="muted">Armado ${fmtDate(ped.fecha)}${ped.llega ? ` · tenía que llegar ${fmtDate(ped.llega)}` : ''}${ped.recibido_fecha ? ` · recibido ${fmtDate(ped.recibido_fecha)}` : ''}${+ped.costo_total > 0 ? ` · costo ${money(ped.costo_total)}` : ''}</p>
+      <table class="table compact"><thead><tr><th>Producto</th><th class="r">Cantidad</th><th class="r">Costo aprox.</th></tr></thead><tbody>
+      ${items.map((i) => `<tr><td>${esc(byId('productos', i.producto_id)?.nombre || i.nombre)}</td><td class="r">${num(i.cantidad)}</td><td class="r">${money(i.cantidad * (i.costo || 0))}</td></tr>`).join('')}
+      </tbody><tfoot><tr><th colspan="2">Total aproximado</th><th class="r">${money(costoAprox(items))}</th></tr></tfoot></table>
+      ${ped.notas ? `<p class="small-text">Notas: ${esc(ped.notas)}</p>` : ''}`,
+    footer: '<button class="btn" data-close>Cerrar</button>',
   });
 }

@@ -110,6 +110,8 @@ create table if not exists pedidos (
   items jsonb not null default '[]',
   notas text,
   recibido_fecha date,
+  llega date,                 -- día en que tiene que llegar
+  costo_total numeric,        -- lo que cuesta el pedido (opcional)
   created_at timestamptz not null default now()
 );
 
