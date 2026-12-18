@@ -76,7 +76,8 @@ function renderDia(el, ctx) {
   <div class="toolbar">
     <label class="inline">Día <input type="date" id="fecha" value="${f}" max="${hoy()}"></label>
     <span class="muted">${fmtLargo(f)}</span>
-    ${cierre ? `<span class="badge ok">✓ Día cerrado${cierre.vendedor ? ' por ' + esc(cierre.vendedor) : ''}</span>` : '<span class="badge warn">Día sin cerrar</span>'}
+    ${cierre ? `<span class="badge ok">✓ Día cerrado${cierre.vendedor ? ' por ' + esc(cierre.vendedor) : ''}</span>
+      <button class="btn small ghost" id="anular-cierre">Anular cierre</button>` : '<span class="badge warn">Día sin cerrar</span>'}
   </div>
   ${sinFondos() ? avisoMigracion() : ''}
 
@@ -168,6 +169,16 @@ function renderDia(el, ctx) {
   // ---- eventos ----
   el.querySelector('#fecha').onchange = (e) => { st.fecha = e.target.value || hoy(); st.pend = {}; ctx.refresh(); };
   el.querySelector('#cargar-totales').onclick = () => modalTotales(ctx);
+  // Anular un cierre (por ejemplo uno de prueba): se borra el cierre y lo que pasó a los fondos; las ventas y gastos quedan.
+  el.querySelector('#anular-cierre')?.addEventListener('click', async () => {
+    const enF = round2(sum(movsCierre));
+    if (!await confirmar(`Se anula el cierre del ${fmtLargo(f).toLowerCase()}${enF ? ` y se saca de los fondos lo que había pasado (${money(enF)})` : ''}. Las ventas y los gastos del día no se tocan: el día queda abierto para cerrarlo de nuevo. ¿Anular?`, { danger: true, ok: 'Anular cierre' })) return;
+    await busy(null, async () => {
+      if (movsCierre.length) await remove('fondo_movs', movsCierre.map((m) => m.id));
+      await remove('cierres', cierre.id);
+    });
+    toast('Cierre anulado: el día quedó abierto'); ctx.refresh();
+  });
   el.querySelector('[data-ir-fondos]')?.addEventListener('click', () => { st.tab = 'fondos'; ctx.refresh(); });
   el.querySelector('#fondos-basicos')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     await insert('fondos', [
