@@ -15,6 +15,9 @@ const saldo = (id) => round2(sum(all('fondo_movs').filter((m) => m.fondo_id === 
 const fondoNombre = (id) => byId('fondos', id)?.nombre || 'Fondo borrado';
 const tipoTxt = (t) => (t === 'digital' ? 'Banco / digital' : 'Efectivo');
 const sinFondos = () => faltaTablasFondos;
+const DE_ANTES = 'Saldo inicial'; // plata que ya estaba guardada antes de usar el sistema
+const motivoTxt = (m) => (m === DE_ANTES ? 'Plata de antes del sistema' : m === 'Ingreso' ? 'Plata nueva' : m || '');
+const deAntes = (id) => round2(sum(all('fondo_movs').filter((m) => m.fondo_id === id && m.motivo === DE_ANTES)));
 
 const avisoMigracion = () => `<div class="notice danger"><i data-ic="alert"></i><span><b>Falta un paso para usar los fondos:</b> correr la migración 6 en Supabase
   (SQL Editor → New query → pegar el contenido de <code>supabase/migracion-6-fondos.sql</code> → Run). Mientras tanto el cierre del día se guarda igual, pero sin pasar la plata a los fondos.</span></div>`;
@@ -249,12 +252,15 @@ function renderFondos(el, ctx) {
   el.innerHTML = `
   <div class="kpis">
     <div class="kpi"><span>Total en los fondos</span><b>${money(tot())}</b><small>efectivo ${money(tot('efectivo'))} · banco/digital ${money(tot('digital'))}</small></div>
+    ${fondos.some((f) => deAntes(f.id)) ? `<div class="kpi"><span>De antes del sistema</span><b>${money(fondos.reduce((a, f) => a + deAntes(f.id), 0))}</b><small>lo que ya tenías guardado</small></div>
+    <div class="kpi"><span>Sumado desde que se usa</span><b>${money(tot() - fondos.reduce((a, f) => a + deAntes(f.id), 0))}</b><small>cierres y plata nueva, menos lo que se sacó</small></div>` : ''}
   </div>
   <section class="card">
     <div class="card-head"><h3>Fondos</h3><button class="btn" id="nuevo-fondo"><i data-ic="plus"></i>Nuevo fondo</button></div>
     ${fondos.length ? `<div class="fd-grid">${fondos.map((f) => `<div class="fd-card ${f.tipo === 'digital' ? 'dig' : ''}">
       <div class="fd-top"><b>${esc(f.nombre)}</b><span class="badge">${tipoTxt(f.tipo)}</span></div>
       <div class="fd-saldo ${saldos.get(f.id) < 0 ? 'neg' : ''}">${money(saldos.get(f.id))}</div>
+      ${deAntes(f.id) ? `<small class="muted">${money(deAntes(f.id))} de antes del sistema · ${money(saldos.get(f.id) - deAntes(f.id))} desde que se usa</small>` : ''}
       <div class="fd-acc">
         <button class="btn small" data-sacar="${f.id}">− Sacar</button>
         <button class="btn small" data-poner="${f.id}">+ Poner</button>
@@ -270,7 +276,7 @@ function renderFondos(el, ctx) {
       ${fondos.map((f) => `<button class="chip-btn ${st.verFondo === f.id ? 'on' : ''}" data-vf="${f.id}">${esc(f.nombre)}</button>`).join('')}</div></div>
     ${movs.length ? `<div class="table-wrap"><table class="table compact"><thead><tr><th>Fecha</th><th>Fondo</th><th>Motivo</th><th class="r">Monto</th><th></th></tr></thead><tbody>
       ${movs.slice(0, 150).map((m) => `<tr><td class="nowrap">${fmtDate(m.fecha)}</td><td>${esc(fondoNombre(m.fondo_id))}</td>
-        <td>${esc(m.motivo || '')}${m.proveedor_id ? ` · ${esc(provNombre(m.proveedor_id))}` : ''}${m.detalle ? `<br><small class="muted">${esc(m.detalle)}</small>` : ''}${m.vendedor ? ` <small class="muted">· ${esc(m.vendedor)}</small>` : ''}</td>
+        <td>${m.motivo === DE_ANTES ? '<span class="badge">Plata de antes del sistema</span>' : esc(motivoTxt(m.motivo))}${['Ingreso', DE_ANTES].includes(m.motivo) ? ` <button class="link small-text" data-orig="${m.id}">${m.motivo === DE_ANTES ? 'cambiar a plata nueva' : 'marcar como de antes'}</button>` : ''}${m.proveedor_id ? ` · ${esc(provNombre(m.proveedor_id))}` : ''}${m.detalle ? `<br><small class="muted">${esc(m.detalle)}</small>` : ''}${m.vendedor ? ` <small class="muted">· ${esc(m.vendedor)}</small>` : ''}</td>
         <td class="r"><b class="${+m.monto < 0 ? 'neg' : 'ok-txt'}">${+m.monto < 0 ? '− ' : '+ '}${money(Math.abs(m.monto))}</b></td>
         <td><button class="icon-btn" data-delm="${m.id}" title="Borrar"><i data-ic="trash"></i></button></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="muted">Sin movimientos todavía. Se cargan solos al cerrar el día, y con Sacar / Poner / Pasar.</p>'}
@@ -282,7 +288,12 @@ function renderFondos(el, ctx) {
     toast('Fondos creados ✓'); ctx.refresh();
   }));
   el.querySelectorAll('[data-sacar]').forEach((b) => (b.onclick = () => modalMovimiento('sacar', { fondo: b.dataset.sacar }, ctx)));
-  el.querySelectorAll('[data-poner]').forEach((b) => (b.onclick = () => modalMovimiento('poner', { fondo: b.dataset.poner }, ctx)));
+  el.querySelectorAll('[data-poner]').forEach((b) => (b.onclick = () => modalMovimiento('poner', { fondo: b.dataset.poner, origen: all('fondo_movs').some((m) => m.fondo_id === b.dataset.poner) ? 'nuevo' : 'antes' }, ctx)));
+  el.querySelectorAll('[data-orig]').forEach((b) => (b.onclick = () => busy(b, async () => {
+    const m = byId('fondo_movs', b.dataset.orig);
+    await update('fondo_movs', m.id, { motivo: m.motivo === DE_ANTES ? 'Ingreso' : DE_ANTES });
+    toast(m.motivo === DE_ANTES ? 'Marcado como plata de antes del sistema' : 'Marcado como plata nueva'); ctx.refresh();
+  })));
   el.querySelectorAll('[data-pasar]').forEach((b) => (b.onclick = () => modalMovimiento('pasar', { fondo: b.dataset.pasar }, ctx)));
   el.querySelectorAll('[data-edf]').forEach((b) => (b.onclick = () => editarFondo(byId('fondos', b.dataset.edf), ctx)));
   el.querySelectorAll('[data-vf]').forEach((b) => (b.onclick = () => { st.verFondo = b.dataset.vf; ctx.refresh(); }));
@@ -302,7 +313,7 @@ function editarFondo(f, ctx) {
     body: `<form id="ff" class="form-grid">
       <label class="span2">Nombre<input name="nombre" required maxlength="60" value="${esc(f?.nombre || '')}" placeholder="Ej: Reserva para proveedores"></label>
       <label>Tipo<select name="tipo"><option value="efectivo" ${f?.tipo !== 'digital' ? 'selected' : ''}>Efectivo</option><option value="digital" ${f?.tipo === 'digital' ? 'selected' : ''}>Banco / digital</option></select></label>
-      ${f ? '' : '<label>Plata que ya tiene hoy <small class="muted">(opcional)</small><input name="inicial" type="number" step="any" min="0" placeholder="0"></label>'}
+      ${f ? '' : '<label>Plata que ya tiene hoy <small class="muted">(opcional · cuenta como plata de antes del sistema)</small><input name="inicial" type="number" step="any" min="0" placeholder="0"></label>'}
     </form>`,
     footer: `${f ? '<button class="btn ghost danger-txt" data-arch>Quitar fondo</button>' : ''}<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" data-save>Guardar</button>`,
     onMount(el, close) {
@@ -339,6 +350,10 @@ function modalMovimiento(tipo, pre, ctx) {
       ${tipo === 'pasar' ? `<label>Desde<select name="fondo">${opts(pre.fondo)}</select></label>
         <label>Hacia<select name="hacia">${opts(fondos.find((f) => f.id !== pre.fondo)?.id)}</select></label>`
       : `<label class="span2">Fondo<select name="fondo">${opts(pre.fondo || fondos[0]?.id)}</select></label>`}
+      ${tipo === 'poner' ? `<label class="span2">¿De dónde es esta plata?<select name="origen">
+        <option value="antes" ${pre.origen !== 'nuevo' ? 'selected' : ''}>Plata de antes del sistema (lo que ya tenía guardado)</option>
+        <option value="nuevo" ${pre.origen === 'nuevo' ? 'selected' : ''}>Plata nueva de este mes</option></select>
+        <small class="muted">La plata de antes suma al saldo del fondo, pero no cuenta como ahorro del mes.</small></label>` : ''}
       ${tipo === 'sacar' ? `<label>Motivo<select name="motivo">${MOTIVOS_SALIDA.map((m) => `<option ${m === (pre.motivo || 'Pago a proveedor') ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
         <label data-si="Gasto fijo">¿Cuál?<select name="gasto_fijo_id"><option value="">—</option>${fijos.map((g) => `<option value="${g.id}" ${g.id === pre.gasto ? 'selected' : ''}>${esc(g.nombre)}</option>`).join('')}</select></label>
         <label data-si="Pago a proveedor">Proveedor<select name="proveedor_id"><option value="">—</option>${all('proveedores').map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>` : ''}
@@ -369,7 +384,7 @@ function modalMovimiento(tipo, pre, ctx) {
           ]);
           toast(`Pasaste ${money(monto)} a ${fondoNombre(d.hacia)} ✓`);
         } else if (tipo === 'poner') {
-          await insert('fondo_movs', { ...base, fondo_id: d.fondo, monto, motivo: 'Ingreso' });
+          await insert('fondo_movs', { ...base, fondo_id: d.fondo, monto, motivo: d.origen === 'antes' ? DE_ANTES : 'Ingreso' });
           toast(`${money(monto)} puestos en ${fondoNombre(d.fondo)} ✓`);
         } else {
           const s = saldo(d.fondo);
@@ -409,6 +424,10 @@ function renderMes(el, ctx) {
   const pagosProv = round2(-sum(salidas.filter((m) => m.motivo === 'Pago a proveedor')) + sum(egresos.filter((e) => /proveedor/i.test(e.tipo || ''))));
   const retiros = round2(-sum(salidas.filter((m) => m.motivo === 'Retiro del dueño')) + sum(egresos.filter((e) => /retiro/i.test(e.tipo || ''))));
   const resultado = round2(gan.ganancia - totFijos - totOtros);
+  const movsMes = all('fondo_movs').filter((m) => enMes(m) && !m.ref?.startsWith('pase:'));
+  const entroF = round2(sum(movsMes.filter((m) => +m.monto > 0 && m.motivo !== DE_ANTES)));
+  const salioF = round2(-sum(movsMes.filter((m) => +m.monto < 0)));
+  const antesMes = round2(sum(movsMes.filter((m) => m.motivo === DE_ANTES)));
   const [y, mm] = st.mes.split('-');
   const hoyDia = +hoy().slice(8, 10); const esEsteMes = st.mes === hoy().slice(0, 7);
 
@@ -419,6 +438,7 @@ function renderMes(el, ctx) {
     <div class="kpi"><span>Ventas del mes</span><b>${money(sum(ventas))}</b><small>${new Set(ventas.map((v) => v.fecha)).size} días con ventas</small></div>
     <div class="kpi"><span>Ganancia bruta</span><b class="ok-txt">${money(gan.ganancia)}</b><small>${gan.sinCosto > 0 ? `sin contar ${money(gan.sinCosto)} vendidos por categoría` : 'precio − costo de lo vendido'}</small></div>
     <div class="kpi"><span>Gastos fijos + otros gastos</span><b class="neg">− ${money(totFijos + totOtros)}</b><small>fijos ${money(totFijos)} · otros ${money(totOtros)}</small></div>
+    <div class="kpi"><span>Movimiento de los fondos</span><b class="${entroF - salioF < 0 ? 'neg' : ''}">${money(entroF - salioF)}</b><small>entró ${money(entroF)} · salió ${money(salioF)} · sin contar plata de antes${antesMes ? ` (${money(antesMes)})` : ''}</small></div>
     <div class="kpi ${resultado < 0 ? 'kpi-bad' : 'kpi-ok'}"><span>Resultado del mes</span><b class="${resultado < 0 ? 'neg' : 'ok-txt'}">${money(resultado)}</b><small>ganancia bruta − gastos</small></div>
   </div>
 
