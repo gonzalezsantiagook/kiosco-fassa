@@ -3,7 +3,7 @@
 import { CONFIG } from './config.js';
 
 export const TABLES = ['ajustes', 'categorias', 'proveedores', 'productos', 'movimientos',
-  'ventas', 'egresos', 'cierres', 'pedidos', 'lotes', 'clientes', 'cuenta_movs'];
+  'ventas', 'egresos', 'cierres', 'pedidos', 'lotes', 'clientes', 'cuenta_movs', 'fondos', 'fondo_movs', 'gastos_fijos'];
 
 export const isDemo = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY;
 
@@ -42,6 +42,9 @@ export let faltaFuncionStock = false;
 // la app funciona igual y la sección Fiado explica qué correr.
 const OPCIONALES = ['clientes', 'cuenta_movs'];
 export let faltaTablasFiado = false;
+// Migración 6 (fondos y gastos fijos): lo mismo, la sección Cierre explica qué correr.
+const OPCIONALES_FONDOS = ['fondos', 'fondo_movs', 'gastos_fijos'];
+export let faltaTablasFondos = false;
 async function conReintento(rows, fn) {
   const res = await fn(rows);
   if (res.error && /vendedor/.test(res.error.message || '')) {
@@ -91,6 +94,10 @@ export const db = {
     const out = [];
     for (let from = 0; ; from += 1000) {
       const res = await c.from(table).select('*').order('created_at').range(from, from + 999);
+      if (res.error && OPCIONALES_FONDOS.includes(table) && /PGRST205|42P01|does not exist|Could not find the table/i.test(`${res.error.code} ${res.error.message}`)) {
+        faltaTablasFondos = true; return [];
+      }
+      if (OPCIONALES_FONDOS.includes(table) && !res.error) faltaTablasFondos = false;
       if (res.error && OPCIONALES.includes(table) && /PGRST205|42P01|does not exist|Could not find the table/i.test(`${res.error.code} ${res.error.message}`)) {
         faltaTablasFiado = true; return [];
       }

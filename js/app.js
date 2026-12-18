@@ -19,7 +19,7 @@ import { escanear, camaraDisponible } from './scanner.js';
 const ROUTES = {
   inicio: { title: 'Inicio', short: 'Inicio', icon: 'home', view: inicio },
   ventas: { title: 'Ventas del día', short: 'Vender', icon: 'ventas', view: ventas },
-  cierre: { title: 'Cierre de caja', short: 'Cierre', icon: 'cierre', view: cierre },
+  cierre: { title: 'Cierre y fondos', short: 'Cierre', icon: 'cierre', view: cierre },
   stock: { title: 'Stock y productos', short: 'Stock', icon: 'stock', view: stock },
   carga: { title: 'Carga rápida de productos', short: 'Carga rápida', icon: 'carga', view: carga },
   pedidos: { title: 'Pedidos a proveedores', short: 'Pedidos', icon: 'pedidos', view: pedidos },

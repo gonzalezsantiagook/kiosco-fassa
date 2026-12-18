@@ -325,3 +325,17 @@ export async function cargarDatosEjemplo() {
 }
 
 export { isDemo };
+
+// Ganancia bruta de unas ventas: precio cobrado − costo, solo las ventas con producto.
+// Las cargadas por categoría (sin producto) no tienen costo: se suman aparte en sinCosto.
+export function gananciaBruta(ventas) {
+  const movs = new Map(); for (const m of all('movimientos')) if (m.tipo === 'venta' && m.ref) movs.set(m.ref, m);
+  let ganancia = 0; let sinCosto = 0;
+  for (const v of ventas) {
+    if (!v.producto_id) { sinCosto += +v.monto; continue; }
+    const m = movs.get(v.id); const cu = m?.costo_unit ?? byId('productos', v.producto_id)?.costo ?? 0;
+    ganancia += +v.monto - (+cu || 0) * (+v.cantidad || 0);
+  }
+  return { ganancia: round2(ganancia), sinCosto: round2(sinCosto) };
+}
+

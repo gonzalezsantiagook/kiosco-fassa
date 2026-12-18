@@ -614,3 +614,24 @@ td.acc { white-space: nowrap; }
 .ped-prov-nuevo { display: flex; gap: .4rem; align-items: center; }
 .ped-prov-nuevo input { width: 15rem; max-width: 60vw; min-height: 36px; padding: .3rem .7rem; }
 .ped-prov-nuevo[hidden] { display: none; }
+
+/* ---------- Cierre: fondos y cierre de mes ---------- */
+.mt { margin-top: .8rem; }
+.ok-txt { color: var(--ok); }
+.danger-txt { color: var(--bad); }
+label[hidden] { display: none !important; }
+.kpi.kpi-ok { border-color: var(--ok); }
+.kpi.kpi-bad { border-color: var(--bad); }
+.fd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .7rem; }
+.fd-card { border: 1px solid var(--line); border-left: 5px solid var(--ok); border-radius: var(--r); padding: .8rem .9rem; display: grid; gap: .45rem; background: var(--card); }
+.fd-card.dig { border-left-color: var(--brand); }
+.fd-top { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+.fd-saldo { font-size: 1.6rem; font-weight: 700; letter-spacing: -.01em; }
+.fd-saldo.neg { color: var(--bad); }
+.fd-acc { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.fd-acc .icon-btn { margin-left: auto; }
+.fd-dest { display: grid; gap: .5rem; margin-bottom: .5rem; }
+.fd-dest-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(110px, .8fr) auto minmax(160px, 1.3fr); gap: .6rem; align-items: center; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 12px; }
+.fd-dest-medio { display: grid; }
+@media (max-width: 620px) { .fd-dest-row { grid-template-columns: 1fr 1fr; } .fd-dest-row > .muted { display: none; } .fd-dest-medio { grid-column: 1 / -1; } }
+details.card > summary { cursor: pointer; list-style-position: inside; }

@@ -14,7 +14,6 @@ export function render(el, ctx) {
   const vMes = ventas.filter((v) => v.fecha >= startOfMonth(h) && v.fecha <= h);
   const egHoy = all('egresos').filter((e) => e.fecha === h);
   const cierreHoy = all('cierres').find((c) => c.fecha === h);
-  const descontadoHoy = all('movimientos').some((m) => m.fecha === h && m.tipo === 'venta');
 
   const prods = productosActivos();
   const bajos = prods.filter(stockBajo).sort((a, b) => (a.stock - a.stock_minimo) - (b.stock - b.stock_minimo));
@@ -35,8 +34,7 @@ export function render(el, ctx) {
   const top = topGanancia(startOfWeek(h), h, 3);
   const tareas = [
     { ok: vHoy.length > 0, txt: 'Registrar las ventas del día', r: 'ventas' },
-    { ok: descontadoHoy, txt: 'Descontar del stock lo vendido', r: 'cierre' },
-    { ok: !!cierreHoy, txt: 'Hacer el arqueo y cerrar la caja', r: 'cierre' },
+    { ok: !!cierreHoy, txt: 'Cerrar el día y pasar la plata a los fondos', r: 'cierre' },
   ];
 
   el.innerHTML = `
@@ -52,7 +50,7 @@ export function render(el, ctx) {
   ${prods.length ? '' : `<div class="notice"><i data-ic="carga"></i><span><b>Empezá cargando los productos.</b> Con la carga rápida podés dictarlos o pegar una lista de Excel.</span><a class="btn small primary" href="#/carga">Carga rápida</a></div>`}
   <div class="actions-row">
     <a class="btn primary big" href="#/ventas"><i data-ic="plus"></i>Registrar venta</a>
-    <a class="btn big" href="#/cierre"><i data-ic="cierre"></i>Cierre de caja</a>
+    <a class="btn big" href="#/cierre"><i data-ic="cierre"></i>Cierre y fondos</a>
     <a class="btn big" href="#/pedidos"><i data-ic="pedidos"></i>Armar pedido</a>
     <button class="btn big" id="nuevo-escaneando"><i data-ic="scan"></i>Nuevo producto</button>
   </div>
@@ -61,7 +59,7 @@ export function render(el, ctx) {
     <section class="card">
       <h3>Pendientes de hoy</h3>
       <ul class="checklist">${tareas.map((t) => `<li class="${t.ok ? 'done' : ''}"><a href="#/${t.r}"><span class="chk">${t.ok ? '<i data-ic="check"></i>' : ''}</span>${t.txt}</a></li>`).join('')}</ul>
-      ${cierreHoy ? `<p class="muted">Caja cerrada · diferencia ${money(cierreHoy.diferencia)}</p>` : ''}
+      ${cierreHoy ? `<p class="muted">Día cerrado${+cierreHoy.efectivo_contado ? ` · ${money(cierreHoy.efectivo_contado)} a los fondos` : ''}</p>` : ''}
     </section>
     <section class="card">
       <h3>Ventas de los últimos 14 días</h3>

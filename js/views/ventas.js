@@ -1,4 +1,4 @@
-import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catDeVenta, catColor, vendedorActual, setVendedor } from '../store.js';
+import { all, store, byId, insert, remove, moverStock, anularMovimientos, categoriasOrden, catNombre, catDeVenta, gananciaBruta, catColor, vendedorActual, setVendedor } from '../store.js';
 import { esc, money, num, hoy, toNum, toast, busy, confirmar, hora, round2, modal } from '../ui.js';
 import { productPicker, medioChips } from '../components.js';
 import { productoPorCodigo, productoPorCodigoFresco } from '../codigos.js';
@@ -86,16 +86,6 @@ export function render(el, ctx) {
 // Ganancia bruta = lo vendido menos lo que costó la mercadería. El costo es el del momento de la venta
 // (guardado en el movimiento de stock); si falta, el costo actual del producto. Las ventas por categoría
 // (sin producto) no tienen costo: se informan aparte.
-function gananciaBruta(ventas) {
-  const movs = new Map(); for (const m of all('movimientos')) if (m.tipo === 'venta' && m.ref) movs.set(m.ref, m);
-  let ganancia = 0; let sinCosto = 0;
-  for (const v of ventas) {
-    if (!v.producto_id) { sinCosto += +v.monto; continue; }
-    const m = movs.get(v.id); const cu = m?.costo_unit ?? byId('productos', v.producto_id)?.costo ?? 0;
-    ganancia += +v.monto - (+cu || 0) * (+v.cantidad || 0);
-  }
-  return { ganancia: round2(ganancia), sinCosto: round2(sinCosto) };
-}
 
 // Junta las líneas de un mismo carrito (se guardan juntas: misma hora, forma de pago y vendedor).
 // Las ventas por categoría (sin producto) van cada una sola. ventas viene ordenado de más nuevo a más viejo.

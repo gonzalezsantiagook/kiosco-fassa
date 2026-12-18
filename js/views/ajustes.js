@@ -17,7 +17,7 @@ export function render(el, ctx) {
           <select name="redondeo">${[1, 5, 10, 50, 100].map((r) => `<option value="${r}" ${+a.redondeo === r ? 'selected' : ''}>$${r}</option>`).join('')}</select></label>
         <label>% de ganancia sugerido para productos nuevos<input name="margen_defecto" type="number" step="any" value="${a.margen_defecto}"></label>
         <label>Avisar vencimientos con (días de anticipación)<input name="dias_alerta_venc" type="number" min="1" value="${a.dias_alerta_venc}"></label>
-        <label>Formas de pago <small class="muted">(una por línea; la que diga "Efectivo" se usa para el arqueo)</small>
+        <label>Formas de pago <small class="muted">(una por línea; la que diga "Efectivo" va por defecto a un fondo de efectivo)</small>
           <textarea name="medios" rows="4">${esc(a.medios.join('\n'))}</textarea></label>
         <label>Vendedores <small class="muted">(uno por línea)</small>
           <textarea name="vendedores" rows="3">${esc((a.vendedores || []).join('\n'))}</textarea></label>
